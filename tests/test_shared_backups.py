@@ -10,6 +10,7 @@ from unittest import mock
 import zipfile
 
 from backend import database, maintenance
+from backend import snapshot_media
 from backend.backup_storage import backup_storage_metrics
 from backend.snapshot_media import object_path, shared_objects, copy_object
 from scripts.export_record_snapshot import export_snapshot
@@ -111,6 +112,76 @@ class SharedBackupTests(unittest.TestCase):
             maintenance.replicate_record_snapshot(two, self.offsite, keep=1)
         self.assertTrue(old.exists())
         self.assertFalse((self.offsite / two.name).exists())
+
+    def test_offsite_retries_a_corrupt_readback_then_verifies_destination(self):
+        snapshot = self.snapshot()
+        writes = []
+        write = snapshot_media._write_replica
+
+        def corrupt_first(source, temporary, **kwargs):
+            writes.append(temporary)
+            if len(writes) == 1:
+                temporary.write_bytes(b"x" * source.stat().st_size)
+            else:
+                write(source, temporary, **kwargs)
+
+        with mock.patch.object(snapshot_media, "_write_replica", side_effect=corrupt_first), \
+                mock.patch.object(snapshot_media.time, "sleep"):
+            replica = maintenance.replicate_record_snapshot(snapshot, self.offsite)
+        self.assertEqual(len(writes), 3)  # Two attempts for media, one for ZIP.
+        self.assertTrue(maintenance.verify_record_snapshot(replica)["recoverability_complete"])
+        self.assertFalse(any(p.exists() for p in writes))
+        self.assertEqual(self.audio.read_bytes(), self.original[0])
+
+    def test_persistent_bad_copy_never_publishes_zip_or_removes_previous_backup(self):
+        old = maintenance.replicate_record_snapshot(self.snapshot(), self.offsite)
+        original_old = old.read_bytes()
+        self.audio.write_bytes(b"newly recorded data")
+        snapshot = self.snapshot(2)
+        with mock.patch.object(snapshot_media, "_write_replica",
+                               side_effect=lambda _s, t, **_kw: t.write_bytes(b"wrong")) as copy, \
+                mock.patch.object(snapshot_media.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "未發布備份"):
+                maintenance.replicate_record_snapshot(snapshot, self.offsite, keep=1)
+        self.assertEqual(copy.call_count, 3)
+        self.assertEqual(old.read_bytes(), original_old)
+        self.assertTrue(maintenance.verify_record_snapshot(old)["ok"])
+        self.assertFalse((self.offsite / snapshot.name).exists())
+        self.assertFalse(list(self.offsite.rglob("*.tmp")))
+        self.assertEqual(self.audio.read_bytes(), b"newly recorded data")
+
+    def test_offsite_zip_is_not_published_if_final_media_has_changed(self):
+        snapshot = self.snapshot()
+        original_replicate = maintenance.replicate_media
+
+        def change_after_copy(src, manifest, destination, **kwargs):
+            original_replicate(src, manifest, destination, **kwargs)
+            for path in shared_objects(destination, manifest).values():
+                path.write_bytes(b"invalid")
+
+        with mock.patch.object(maintenance, "replicate_media", side_effect=change_after_copy):
+            with self.assertRaisesRegex(ValueError, "未通過完整驗證"):
+                maintenance.replicate_record_snapshot(snapshot, self.offsite)
+        self.assertFalse((self.offsite / snapshot.name).exists())
+        self.assertFalse(list(self.offsite.glob("*.sha256")))
+        self.assertFalse(list(self.offsite.rglob("*.tmp")))
+        self.assertTrue(maintenance.verify_record_snapshot(snapshot)["ok"])
+
+    def test_recovery_can_add_complete_replica_without_pruning(self):
+        old = maintenance.replicate_record_snapshot(self.snapshot(), self.offsite)
+        before = old.read_bytes()
+        latest = maintenance.replicate_record_snapshot(self.snapshot(2), self.offsite, keep=1, prune=False)
+        self.assertEqual(old.read_bytes(), before)
+        self.assertTrue(maintenance.verify_record_snapshot(latest)["recoverability_complete"])
+
+    def test_lost_maintenance_lease_stops_publication(self):
+        snapshot = self.snapshot()
+        guard = mock.Mock(side_effect=RuntimeError("lease lost"))
+        with self.assertRaisesRegex(RuntimeError, "lease lost"):
+            maintenance.replicate_record_snapshot(snapshot, self.offsite, check_active=guard)
+        self.assertFalse((self.offsite / snapshot.name).exists())
+        self.assertFalse(list(self.offsite.rglob("*.tmp")))
+        self.assertTrue(maintenance.verify_record_snapshot(snapshot)["ok"])
 
     def test_portable_export_is_standalone_and_refuses_overwrite(self):
         snapshot = self.snapshot()

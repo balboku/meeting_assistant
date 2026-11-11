@@ -326,6 +326,7 @@
     .ops-value.warn { color: var(--red); }
     .ops-value.attention { color: var(--yellow); }
     .ops-detail { display: none; }
+    #ops-backup-warning { margin: 0; padding: 6px 16px; color: var(--yellow); font-size: 13px; }
 
     /* ── Content Area ── */
     .content {
@@ -1894,6 +1895,8 @@
       <div class="ops-value" id="ops-average-seconds">–</div>
     </div>
   </section>
+
+  <p id="ops-backup-warning" role="status" hidden>備份警示：備份未通過驗證。會議功能可繼續使用，請通知管理員。</p>
 
   <!-- Content -->
   <div class="content">
@@ -6253,6 +6256,11 @@ async function loadMetrics() {
     const healthOk = health.status === 'ok';
     healthEl.textContent = healthOk ? '正常' : '需注意';
     healthEl.classList.toggle('warn', !healthOk);
+    const backupWarning = document.getElementById('ops-backup-warning');
+    const runtime = health.runtime || {};
+    const failedBackup = status => status?.ok === false && !status.verification_pending;
+    if (backupWarning) backupWarning.hidden = !(runtime.startup_maintenance?.state === 'failed'
+      || failedBackup(runtime.backup) || (runtime.offsite_backup?.configured && failedBackup(runtime.offsite_backup)));
     totalEl.textContent = data.jobs?.total ?? 0;
     failedEl.textContent = failed;
     failedEl.classList.toggle('warn', failed > 0);

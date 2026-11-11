@@ -23,7 +23,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Mapping
 from backend.backup_policy import local_snapshot_keep
-from backend.snapshot_media import SnapshotArchive, file_digest, shared_objects, shared_signature, materialize_media, replicate_media, safe_member
+from backend.snapshot_media import (
+    SnapshotArchive, copy_verified_replica, file_digest, materialize_media,
+    replicate_media, safe_member, shared_objects, shared_signature,
+)
 from backend.training_backup import snapshot_parts as snapshot_training_parts, restore_parts as restore_training_parts
 
 
@@ -967,6 +970,8 @@ def replicate_record_snapshot(
     offsite_dir: Path,
     *,
     keep: int = 5,
+    prune: bool = True,
+    check_active=None,
 ) -> Path:
     """Atomically replicate one verified snapshot to a distinct backup root."""
     source = Path(snapshot_path)
@@ -980,55 +985,45 @@ def replicate_record_snapshot(
 
     destination = destination_root / source.name
     checksum_path = destination.with_suffix(f"{destination.suffix}.sha256")
-    temp_destination = destination_root / (
-        f".{source.name}.{uuid.uuid4().hex}.tmp"
-    )
     source_digest = _sha256_file(source)
-    try:
-        with zipfile.ZipFile(source) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
-        # Publish all independently verified objects before the referring ZIP.
-        replicate_media(source, manifest, destination)
-        destination_matches = False
-        if destination.is_file() and destination.stat().st_size == source.stat().st_size:
-            try:
-                checksum_parts = checksum_path.read_text(
-                    encoding="ascii"
-                ).split(maxsplit=1)
-                recorded_digest = (
-                    checksum_parts[0].strip().lower()
-                    if checksum_parts
-                    else ""
-                )
-            except (OSError, UnicodeError):
-                recorded_digest = ""
-            if recorded_digest == source_digest:
-                destination_matches = _sha256_file(destination) == source_digest
+    source_size = source.stat().st_size
+    with zipfile.ZipFile(source) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    # Publish verified objects first, then verify the pending ZIP against those
+    # actual offsite objects (not the earlier result from the local pool).
+    replicate_media(source, manifest, destination, check_active=check_active)
 
-        if not destination_matches:
-            shutil.copy2(source, temp_destination)
-            copied_digest = _sha256_file(temp_destination)
-            if copied_digest != source_digest:
-                raise OSError("異地備份 SHA-256 驗證失敗")
-            temp_destination.replace(destination)
+    def validate_offsite(candidate):
+        result = _cached_record_snapshot_verification(candidate)
+        if not result["ok"] or result["recoverability_complete"] != verification["recoverability_complete"]:
+            raise ValueError("異地快照或其影音未通過完整驗證，未發布備份")
+        return result
 
-        # Byte identity with the already fully verified source proves the
-        # replicated archive has the same manifest, members, and SQLite DB.
-        _remember_record_snapshot_verification(destination, verification)
-        checksum_path.write_text(
-            f"{source_digest}  {destination.name}\n",
-            encoding="ascii",
-        )
-    finally:
-        temp_destination.unlink(missing_ok=True)
+    copy_verified_replica(source, destination, source_digest, source_size,
+                          preserve_mtime=True, validate=validate_offsite, check_active=check_active)
+    # The final name must have its own verified result before any older
+    # snapshots can be rotated. Do not reuse a cache entry from a temporary path.
+    validated = validate_offsite(destination)
+    if check_active is not None:
+        check_active()
+    _remember_record_snapshot_verification(destination, validated)
+    marker_bytes = f"{source_digest}  {destination.name}\n".encode("ascii")
+    if not checksum_path.is_file() or checksum_path.read_bytes().replace(b"\r\n", b"\n") != marker_bytes:
+        marker_temp = checksum_path.with_name(f".{checksum_path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with marker_temp.open("xb") as marker:
+                marker.write(marker_bytes)
+            if marker_temp.read_bytes() != marker_bytes:
+                raise OSError("異地校驗清單回讀不一致，保留既有備份")
+            marker_temp.replace(checksum_path)
+        finally:
+            marker_temp.unlink(missing_ok=True)
 
-    snapshots = sorted(
-        destination_root.glob("meeting_records_*.zip"),
-        key=lambda path: path.name,
-        reverse=True,
-    )
-    if verification.get("recoverability_complete"):
+    if prune and validated.get("recoverability_complete"):
+        snapshots = sorted(destination_root.glob("meeting_records_*.zip"), key=lambda path: path.name, reverse=True)
         for stale in snapshots[max(keep, 1):]:
+            if check_active is not None:
+                check_active()
             stale.unlink()
             stale.with_suffix(f"{stale.suffix}.sha256").unlink(missing_ok=True)
     return destination
@@ -1357,6 +1352,7 @@ def run_startup_maintenance(
     backup_min_interval_hours: int = 168,
     force_backup: bool = False,
     markdown_dir: Path | None = None,
+    check_active=lambda: None,
 ) -> dict[str, object]:
     """Run weekly changed-only backup policy, replication, and DB maintenance."""
     interval_hours = max(1, int(backup_min_interval_hours))
@@ -1397,6 +1393,7 @@ def run_startup_maintenance(
         or not snapshot_usable
         or (data_changed and interval_due)
     )
+    check_active()
     backup_path = (
         backup_database(db_path=db_path, backup_dir=backup_dir, keep=backup_keep)
         if backup_created
@@ -1407,6 +1404,7 @@ def run_startup_maintenance(
         or not snapshot_usable
         or (data_changed and backup_created)
     )
+    check_active()
     snapshot_path = (
         Path(str(existing_snapshot["path"]))
         if snapshot_reused
@@ -1419,15 +1417,18 @@ def run_startup_maintenance(
             keep=snapshot_keep,
         )
     )
+    check_active()
     offsite_path = (
         replicate_record_snapshot(
             snapshot_path,
             offsite_backup_dir,
             keep=backup_keep,
+            check_active=check_active,
         )
         if offsite_backup_dir is not None
         else None
     )
+    check_active()
     maintenance = maintain_database(db_path=db_path)
     return {
         "backup_path": str(backup_path),

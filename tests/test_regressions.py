@@ -1479,25 +1479,6 @@ class MaintenanceRegressionTests(unittest.TestCase):
             self.assertTrue(result["wal_checkpoint"])
             self.assertTrue(result["vacuum"])
 
-    def test_lifespan_runs_database_maintenance_before_worker_start(self):
-        source = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
-        lifespan_body = source[
-            source.index("async def lifespan") :
-            source.index("app = FastAPI(")
-        ]
-
-        self.assertIn("run_startup_maintenance", lifespan_body)
-        self.assertIn("cleanup_source_media_archives", lifespan_body)
-        self.assertLess(
-            lifespan_body.index("run_startup_maintenance"),
-            lifespan_body.index("cleanup_source_media_archives"),
-        )
-        self.assertLess(
-            lifespan_body.index("cleanup_source_media_archives"),
-            lifespan_body.index("job_worker.start()"),
-        )
-
-
 class MediaValidationRegressionTests(unittest.TestCase):
     def test_magic_sniff_accepts_mp3_wav_m4a_and_rejects_fake_mp3(self):
         from backend.media_validation import validate_media_magic
@@ -4398,25 +4379,6 @@ class TempCleanupRegressionTests(unittest.TestCase):
             self.assertTrue(active.exists())
             self.assertTrue(fresh.exists())
 
-    def test_lifespan_runs_temp_cleanup_before_worker_start(self):
-        source = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
-        lifespan_body = source[
-            source.index("async def lifespan") :
-            source.index("app = FastAPI(")
-        ]
-
-        self.assertIn("cleanup_stale_temp_files_for_jobs", lifespan_body)
-        self.assertIn("cleanup_stale_source_audio_temp_segments", lifespan_body)
-        self.assertLess(
-            lifespan_body.index("cleanup_stale_temp_files_for_jobs"),
-            lifespan_body.index("cleanup_stale_source_audio_temp_segments"),
-        )
-        self.assertLess(
-            lifespan_body.index("cleanup_stale_source_audio_temp_segments"),
-            lifespan_body.index("job_worker.start()"),
-        )
-
-
 class JobRetentionCleanupRegressionTests(unittest.TestCase):
     def _isolated_database(self):
         import backend.database as database
@@ -4463,20 +4425,6 @@ class JobRetentionCleanupRegressionTests(unittest.TestCase):
         self.assertIsNone(database.get_job("old-failed"))
         self.assertIsNotNone(database.get_job("recent-done"))
         self.assertIsNotNone(database.get_job("old-pending"))
-
-    def test_lifespan_runs_terminal_job_cleanup_before_worker_start(self):
-        source = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
-        lifespan_body = source[
-            source.index("async def lifespan") :
-            source.index("app = FastAPI(")
-        ]
-
-        self.assertIn("cleanup_terminal_jobs", lifespan_body)
-        self.assertLess(
-            lifespan_body.index("cleanup_terminal_jobs"),
-            lifespan_body.index("job_worker.start()"),
-        )
-
 
 class JobDashboardRegressionTests(unittest.TestCase):
     def _isolated_database(self):

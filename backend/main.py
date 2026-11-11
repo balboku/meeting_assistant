@@ -47,6 +47,7 @@ from backend.evidence import SUPPORTED_EVIDENCE_EXTENSIONS, analyze_and_append_e
 from backend.build_info import APP_VERSION, build_info_payload
 from backend.capacity import capacity_health_checks
 from backend.backup_status import BackupHealthMonitor
+from backend.startup_maintenance import StartupMaintenance
 from backend.transcript_diagnostics import transcript_repeated_turn_diagnostic, transcript_speaker_labels
 from backend.access_tokens import create_access_token, validate_access_token
 
@@ -85,8 +86,6 @@ from backend.database import (
     list_audit_logs,
     record_audit_log,
     get_runtime_lease,
-    release_runtime_lease,
-    try_acquire_runtime_lease,
 )
 from backend.review_workflow import (
     update_meeting_item_review_status,
@@ -309,52 +308,35 @@ configure_utf8_logging(level=logging.INFO)
 logger = logging.getLogger("MeetingAssistant.API")
 
 # FastAPI 應用初始化（含 lifespan 啟動事件）
+startup_maintenance = StartupMaintenance()
+
+
+def _prepare_startup_maintenance():
+    cleanup_stale_temp_files_for_jobs(TEMP_DIR)
+    retained = {row["source_audio"] for row in list_meeting_source_audio_refs()} | set(training_store.source_references())
+    cleanup_stale_source_audio_temp_segments(
+        SOURCE_AUDIO_DIR, active_paths=(SOURCE_AUDIO_DIR / Path(name).name for name in retained),
+    )
+
+
+def _run_startup_maintenance(check_active):
+    run_startup_maintenance(
+        DB_PATH, BACKUP_DIR, source_media_dir=SOURCE_AUDIO_DIR,
+        previous_minutes_dir=PREVIOUS_MINUTES_DIR, markdown_dir=OUTPUT_DIR,
+        offsite_backup_dir=OFFSITE_BACKUP_DIR, backup_keep=DB_BACKUP_KEEP,
+        backup_min_interval_hours=BACKUP_MIN_INTERVAL_HOURS, check_active=check_active,
+    )
+    check_active()
+    cleanup_source_media_archives(BACKUP_DIR / "source_media_deleted", retention_days=SOURCE_MEDIA_ARCHIVE_RETENTION_DAYS)
+    check_active()
+    cleanup_terminal_jobs(max_age_days=JOB_RETENTION_DAYS)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """應用程式生命週期管理：啟動時初始化資料庫"""
     logger.info("🚀 AI 語音會議助理 Backend 啟動中...")
     init_db()
-    maintenance_owner = f"startup:{os.getpid()}:{uuid.uuid4().hex[:12]}"
-    maintenance_generation = try_acquire_runtime_lease(
-        "meeting-assistant-startup-maintenance",
-        maintenance_owner,
-        lease_seconds=15 * 60,
-    )
-    if maintenance_generation is None:
-        logger.info("↪️ 另一行程正在執行啟動維護，本行程略過重複維護")
-    else:
-        try:
-            run_startup_maintenance(
-                DB_PATH,
-                BACKUP_DIR,
-                source_media_dir=SOURCE_AUDIO_DIR,
-                previous_minutes_dir=PREVIOUS_MINUTES_DIR,
-                markdown_dir=OUTPUT_DIR,
-                offsite_backup_dir=OFFSITE_BACKUP_DIR,
-                backup_keep=DB_BACKUP_KEEP,
-                backup_min_interval_hours=BACKUP_MIN_INTERVAL_HOURS,
-            )
-            archive_cleanup = cleanup_source_media_archives(
-                BACKUP_DIR / "source_media_deleted",
-                retention_days=SOURCE_MEDIA_ARCHIVE_RETENTION_DAYS,
-            )
-            if int(archive_cleanup["deleted_files"]) > 0:
-                logger.info(
-                    "🧹 已清理過期原始檔備份：%s 個日期目錄、%s 個檔案、%s bytes",
-                    archive_cleanup["deleted_dirs"],
-                    archive_cleanup["deleted_files"],
-                    archive_cleanup["deleted_bytes"],
-                )
-            cleanup_stale_temp_files_for_jobs(TEMP_DIR)
-            cleanup_stale_source_audio_temp_segments(SOURCE_AUDIO_DIR)
-            cleanup_terminal_jobs(max_age_days=JOB_RETENTION_DAYS)
-        finally:
-            release_runtime_lease(
-                "meeting-assistant-startup-maintenance",
-                maintenance_owner,
-                maintenance_generation,
-            )
+    startup_maintenance.start(_prepare_startup_maintenance, _run_startup_maintenance)
     job_worker.start()
     logger.info("✅ 後端服務就緒")
     try:
@@ -844,6 +826,9 @@ def health_check():
                 f"age_hours={offsite_health.get('age_hours')}"
             ),
         })
+    maintenance = startup_maintenance.status()
+    if maintenance["state"] == "failed":
+        checks.append({"name": "startup_backup", "status": "warning", "detail": maintenance["detail"]})
     status = "ok" if all(check["status"] == "ok" for check in checks) else "degraded"
     return HealthResponse(
         status=status,
@@ -864,6 +849,7 @@ def health_check():
             "segment_cache_version": SEGMENT_CACHE_VERSION,
             "backup": backup_health,
             "offsite_backup": offsite_health,
+            "startup_maintenance": maintenance,
         },
         checks=checks,
     )

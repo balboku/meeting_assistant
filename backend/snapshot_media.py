@@ -10,10 +10,13 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import time
 import uuid
 import zipfile
 
 POOL_NAME = "media_objects"
+_COPY_RETRY_DELAYS = (0, 0.5, 1.5)
+_READBACK_DELAYS = (0, 0.2, 0.6)
 
 
 def file_digest(path: Path) -> str:
@@ -38,10 +41,21 @@ def object_path(snapshot: Path, digest: str) -> Path:
     return candidate
 
 
+def _matches(path: Path, digest: str, size: int) -> bool:
+    return path.is_file() and path.stat().st_size == size and file_digest(path) == digest
+
+
+def _publish_without_replacing(temporary: Path, destination: Path) -> None:
+    if os.name == "nt":
+        temporary.rename(destination)
+    else:
+        os.link(temporary, destination)
+
+
 def copy_object(source: Path, destination: Path, digest: str, size: int) -> None:
     """Verify reuse, or publish a verified independent copy atomically."""
     if destination.exists():
-        if not destination.is_file() or destination.stat().st_size != size or file_digest(destination) != digest:
+        if not _matches(destination, digest, size):
             raise ValueError(f"既存共用影音損壞，未覆寫：{destination.name}")
         return
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -53,15 +67,79 @@ def copy_object(source: Path, destination: Path, digest: str, size: int) -> None
         # Atomic, no-replace publication. The POSIX link is to the verified
         # temporary backup copy, never to the original recording.
         try:
-            if os.name == "nt":
-                temporary.rename(destination)
-            else:
-                os.link(temporary, destination)
+            _publish_without_replacing(temporary, destination)
         except FileExistsError:
             if destination.stat().st_size != size or file_digest(destination) != digest:
                 raise ValueError("共用影音正在寫入或已損壞，請稍後重試")
     finally:
         temporary.unlink(missing_ok=True)
+
+
+class ReplicaCopyError(ValueError):
+    """An offsite temporary copy did not pass read-back verification."""
+
+
+def _write_replica(source: Path, temporary: Path, *, preserve_mtime: bool) -> None:
+    with source.open("rb") as original, temporary.open("xb") as replica:
+        shutil.copyfileobj(original, replica, length=1024 * 1024)
+        replica.flush()
+        os.fsync(replica.fileno())
+    if preserve_mtime:
+        stat = source.stat()
+        os.utime(temporary, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
+def _read_back_replica(temporary: Path, digest: str, size: int) -> None:
+    # A mounted sync drive can lag behind a successful close. Reopen the
+    # actual destination file for every check; never trust only bytes written.
+    for delay in _READBACK_DELAYS:
+        if delay:
+            time.sleep(delay)
+        try:
+            if _matches(temporary, digest, size):
+                return
+        except OSError:
+            pass
+    raise ReplicaCopyError("異地副本大小或 SHA-256 不符，未發布備份")
+
+
+def copy_verified_replica(source: Path, destination: Path, digest: str, size: int, *,
+                          preserve_mtime: bool = False, validate=None, check_active=None) -> None:
+    """Retry only new offsite copies; never replace an existing snapshot or object."""
+    if destination.exists():
+        if not _matches(destination, digest, size):
+            raise ReplicaCopyError("既有異地副本不符，未覆寫；請管理員核對")
+        if validate is not None:
+            validate(destination)
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    last_error = None
+    for delay in _COPY_RETRY_DELAYS:
+        if delay:
+            time.sleep(delay)
+        temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            try:
+                _write_replica(source, temporary, preserve_mtime=preserve_mtime)
+                _read_back_replica(temporary, digest, size)
+            except (OSError, ReplicaCopyError) as error:
+                if not _matches(source, digest, size):
+                    raise ReplicaCopyError("本機備份來源與清單不符，已停止同步") from error
+                last_error = error
+                continue
+            if validate is not None:
+                validate(temporary)
+            if check_active is not None:
+                check_active()
+            try:
+                _publish_without_replacing(temporary, destination)
+            except FileExistsError:
+                if not _matches(destination, digest, size):
+                    raise ReplicaCopyError("同步期間出現不一致的異地副本，未覆寫")
+            return
+        finally:
+            temporary.unlink(missing_ok=True)
+    raise ReplicaCopyError("異地副本重試後仍無法通過完整性驗證，未發布備份") from last_error
 
 
 class SnapshotArchive(zipfile.ZipFile):
@@ -141,8 +219,8 @@ def materialize_media(snapshot: Path, manifest: dict, target: Path) -> None:
         copy_object(source, destination, metadata["sha256"], metadata["bytes"])
 
 
-def replicate_media(snapshot: Path, manifest: dict, destination: Path) -> None:
+def replicate_media(snapshot: Path, manifest: dict, destination: Path, *, check_active=None) -> None:
     for name, source in shared_objects(snapshot, manifest).items():
         metadata = manifest["shared_media"][name]
         target = object_path(destination, metadata["sha256"])
-        copy_object(source, target, metadata["sha256"], metadata["bytes"])
+        copy_verified_replica(source, target, metadata["sha256"], metadata["bytes"], check_active=check_active)
