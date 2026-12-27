@@ -1960,7 +1960,7 @@
     </div>
     <div class="modal-footer">
       <button class="btn-secondary" onclick="cancelUploadOrClose()" id="btn-cancel">取消</button>
-      <button class="btn-primary" onclick="startUpload()" id="btn-upload">開始處理</button>
+      <button class="btn-primary" onclick="startUpload()" id="btn-upload" disabled>開始處理</button>
     </div>
   </div>
 </div>
@@ -2127,7 +2127,7 @@
     </div>
     <!-- 控制按鈕 -->
     <div class="rec-controls">
-      <button class="btn-rec-start" id="btn-rec-start" onclick="startRecording()">
+      <button class="btn-rec-start" id="btn-rec-start" onclick="startRecording()" disabled>
         <div class="rec-dot"></div> 開始錄製
       </button>
       <button class="btn-rec-mic" id="btn-rec-mic" onclick="toggleRecordingMic()" aria-pressed="false">
@@ -6407,7 +6407,7 @@ async function cancelActiveUpload() {
 }
 
 function updateUploadActionState() {
-  btnUpload.disabled = uploadBusy || !selectedFile;
+  btnUpload.disabled = uploadBusy || !selectedFile || !window.MeetingQuality?.mode();
   btnUpload.title = !selectedFile
     ? (uploadSelectionError || '請先選擇支援的音訊或影片檔')
     : '';
@@ -6486,6 +6486,8 @@ function handleFileSelect(file) {
 }
 
 async function startUpload() {
+  const processingMode = window.MeetingQuality?.mode();
+  if (!processingMode || uploadBusy) return;
   if (!selectedFile) {
     alert(uploadSelectionError || "請先選擇一個音訊或影片檔！");
     return;
@@ -6512,7 +6514,7 @@ async function startUpload() {
   if (customTitle) formData.append('title', customTitle);
   const customVocabulary = document.getElementById('custom-vocabulary').value.trim();
   if (customVocabulary) formData.append('custom_vocabulary', customVocabulary);
-  formData.append('processing_mode', MeetingQuality.mode());
+  formData.append('processing_mode', processingMode);
   window.previousMinutesUpload?.appendTo(formData);
 
   try {
@@ -6767,7 +6769,11 @@ function resetRecorder() {
 
 function updateRecordingModeOptions() {
   syncRecordingModeTabs(); recScreenOptions?.classList.toggle('show', recMode === 'screen'); if (recScreenOptions) recScreenOptions.hidden = recMode !== 'screen';
-  if ((!mediaRecorder || mediaRecorder.state === 'inactive') && !activeRecordingJobId) recStatusEl.textContent = recMode === 'screen' ? '下一步：按下開始錄製，選擇會議分頁或螢幕並勾選「分享音訊」' : '準備就緒，按下開始錄製';
+  if ((!mediaRecorder || mediaRecorder.state === 'inactive') && !activeRecordingJobId) {
+    recStatusEl.textContent = !window.MeetingQuality?.mode(true)
+      ? '暫時無法錄製，請先確認下方的資料處理方式。'
+      : recMode === 'screen' ? '下一步：按下開始錄製，選擇會議分頁或螢幕並勾選「分享音訊」' : '準備就緒，按下開始錄製';
+  }
 }
 
 function syncRecordingModeTabs() {
@@ -6810,7 +6816,7 @@ function setRecordingConfigurationLocked(locked) {
   document.getElementById('tab-screen').disabled = locked;
   document.getElementById('rec-quality-profile').disabled = locked;
   if (recIncludeMic) recIncludeMic.disabled = locked;
-  btnRecStart.disabled = locked;
+  btnRecStart.disabled = locked || !window.MeetingQuality?.mode(true);
 }
 
 function setRecordingSubmissionLocked(locked) {
@@ -7211,6 +7217,7 @@ async function createRecordingStream() {
 }
 
 async function startRecording() {
+  if (btnRecStart.disabled || !window.MeetingQuality?.mode(true)) return;
   try {
     await window.TrainingRecording?.prepare();
     recordedChunks = [];

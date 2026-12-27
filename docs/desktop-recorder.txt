@@ -9,6 +9,8 @@
 4. 按停止並儲存，開啟錄音資料夾。
 5. 在既有瀏覽器開啟會議系統，上傳 meeting.flac，選擇一般或機密處理。
 
+「開啟會議系統上傳」會使用環境變數 MEETING_SERVER_URL。未設定時請貼上公司提供的會議首頁網址（不含登入憑證或查詢參數），本次開啟程式期間可沿用。此按鈕只開啟網頁，不會自動上傳錄音。
+
 錄音存在 %LOCALAPPDATA%\MeetingAssistant\recordings。
 system.wav 與 microphone.wav 是原始獨立聲道，recording.json 記錄來源與開始時間差。
 程式中斷時保留已寫入檔案。若合併失敗，可直接上傳原始 WAV 檢查。

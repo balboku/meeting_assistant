@@ -5,8 +5,21 @@
   const statusLabels = {approved:'已核准', reviewed:'已複核', needs_review:'待複核', generated:'AI 草稿', proposed:'待核准', disabled:'已停用'};
   const text = (tag, value, className) => { const el = document.createElement(tag); el.textContent = value; if(className) el.className=className; return el; };
   async function request(url, options={}) {
-    const response = await fetch(url, {credentials:'same-origin', ...options});
-    const data = await response.json();
+    let response;
+    try {
+      response = await fetch(url, {credentials:'same-origin', ...options});
+    } catch {
+      throw new Error('無法連線至知識庫，請確認網路後重試。');
+    }
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      const service = url === '/knowledge/ask' ? '查詢服務' : '知識庫服務';
+      const status = response.ok ? '' : `（${response.status}）`;
+      throw new Error(`${service}暫時無法使用${status}，請稍後重試。`);
+    }
+    if (!data || typeof data !== 'object') throw new Error('知識庫回應不完整，請稍後重試。');
     if(!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '操作未完成，請重新整理後重試。');
     return data;
   }
@@ -46,6 +59,7 @@
     finally { $('ask-button').disabled=false; }
   });
   async function refreshTerms() {
+    error('');
     $('refresh-terms').disabled=true;
     try {
       const data=await request('/knowledge/vocabulary'); $('terms').replaceChildren();

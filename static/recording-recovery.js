@@ -13,6 +13,7 @@
     lastWriteError: '',
     maxUploadBytes: 500 * 1024 * 1024,
     busySessionId: null,
+    blockedMode: null,
     initialized: false,
     uploadQueue: Promise.resolve(),
   };
@@ -212,7 +213,8 @@
     return panel;
   }
 
-  function setStatus(message, error) {
+  function setStatus(message, error, blockedMode = null) {
+    state.blockedMode = blockedMode;
     const status = document.getElementById('recording-recovery-status');
     if (!status) return;
     status.textContent = String(message || '');
@@ -395,6 +397,12 @@
   async function restart(sessionId, resumed = true) {
     const session = await getSession(sessionId);
     if (!session) throw new Error('找不到這筆中斷錄製。');
+    const processingMode = session.processingMode || 'cloud';
+    if (document.getElementById('record-modal') && !window.MeetingQuality?.allowed(processingMode)) {
+      const error = new Error('請先確認原錄製的處理方式可用，再重新送出。本機錄製仍保留。');
+      error.blockedMode = processingMode;
+      throw error;
+    }
     const chunks = await getSessionChunks(sessionId);
     if (!chunks.length) throw new Error('這筆中斷錄製沒有可送出的媒體片段。');
     const mimeType = session.mimeType || chunks[0].blob.type || 'audio/webm';
@@ -412,7 +420,7 @@
     const formData = new FormData();
     formData.append('file', file);
     formData.append('title', session.title || '中斷錄製');
-    formData.append('processing_mode', session.processingMode || 'cloud');
+    formData.append('processing_mode', processingMode);
     if (session.customVocabulary) formData.append('custom_vocabulary', session.customVocabulary);
     if (session.profileId) formData.append('recording_profile', session.profileId);
     const warning = [
@@ -479,7 +487,8 @@
       if (action === 'restart' && sessionId) await restart(sessionId);
       if (action === 'delete' && sessionId) await remove(sessionId);
     } catch (error) {
-      console.error('Recording recovery action failed', error);
+      setStatus(error.message || '無法處理這筆錄製，請重試。', true, error.blockedMode);
+      button.disabled = false;
     } finally {
       if (action === 'refresh') button.disabled = false;
     }
@@ -520,6 +529,11 @@
   }
 
   window.RecordingRecovery = {
+    policyUpdated() {
+      if (state.blockedMode && window.MeetingQuality?.allowed(state.blockedMode)) {
+        setStatus('原錄製的處理方式已可用，請按「重新送出」。');
+      }
+    },
     begin,
     captureChunk,
     discardActive,
