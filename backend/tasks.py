@@ -3251,12 +3251,12 @@ def _speech_backed_transcript_local_density_quality_issues(
 
 
 def _audio_backed_transcript_quality_issues(
-    audio_path: Path,
-    transcript: str,
+    audio_path: Path, transcript: str, *, audio_cache: Optional[dict[str, Any]] = None,
     **kwargs: Any,
 ) -> list[str]:
     """Run all audio-backed omission and hallucination guards once."""
-    audio_cache = kwargs.pop("audio_cache", None) or {}
+    if audio_cache is None:
+        audio_cache = {}
     checks = [
         *_speech_backed_timestamp_gap_quality_issues(
             audio_path, transcript, audio_cache=audio_cache, **kwargs

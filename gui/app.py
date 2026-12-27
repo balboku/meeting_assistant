@@ -12,7 +12,6 @@ gui/app.py - 桌面錄音 GUI 主程式
 """
 
 import os
-import subprocess
 import tempfile
 import tkinter as tk
 from datetime import datetime
@@ -20,6 +19,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from gui.api_client import MeetingAPIClient
+from gui.open_targets import open_path
 from gui.recorder import AudioRecorder
 
 # ─── 配色與字體常數 ──────────────────────────────────────────────────────────
@@ -286,11 +286,10 @@ class MeetingAssistantApp(tk.Tk):
     # ─── 輔助功能 ─────────────────────────────────────────────────────────────
 
     def _open_output(self):
-        if self.output_path and os.path.exists(self.output_path):
-            # 跨平台開啟檔案
-            subprocess.run(["open", self.output_path])
-        else:
-            messagebox.showwarning("找不到檔案", f"無法找到輸出檔案：\n{self.output_path}")
+        try:
+            open_path(self.output_path)
+        except ValueError as exc:
+            messagebox.showwarning("無法開啟會議記錄", str(exc), parent=self)
 
     def _on_close(self):
         if self.state_label == "RECORDING":

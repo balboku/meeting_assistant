@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let course = null, canWrite = false, selectedPart = null, uploading = false;
+  const partUploads = new Map();
   let draftRequest = 0;
   const params = new URLSearchParams(location.search);
   let courseId = Number(params.get('course')) || null;
@@ -128,14 +129,29 @@
     }
   }
 
+  function validationMessage(issue) {
+    const field = issue?.loc?.at(-1);
+    if (field === 'title') return '請輸入課程名稱（1 至 200 個字）。';
+    if (field === 'processing_mode') return '請確認課程的資料處理方式。';
+    return '請確認輸入的資料後再試。';
+  }
+
   async function api(path, options = {}) {
-    const response = await fetch(path, options);
+    let response;
+    try { response = await fetch(path, options); }
+    catch { throw new Error('無法連線，請確認網路後再試。'); }
     if (!response.ok) {
       let message;
       try { message = (await response.json()).detail; } catch (_) { message = '服務暫時無法回應'; }
-      throw new Error(String(message || '操作未完成') + '；請更新狀態後再試。');
+      if (Array.isArray(message) && message.length) {
+        const failure = new Error([...new Set(message.map(validationMessage))].join(' '));
+        failure.titleInvalid = message.some(issue => issue?.loc?.at(-1) === 'title');
+        throw failure;
+      }
+      throw new Error((typeof message === 'string' && message || '操作未完成') + '；請更新狀態後再試。');
     }
-    return response.json();
+    try { return await response.json(); }
+    catch { throw new Error('未取得處理結果，請先更新狀態，確認是否已送出。'); }
   }
   const json = (method, data) => ({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   function setText(element, value) { if (element && element.textContent !== value) element.textContent = value; }
@@ -191,7 +207,8 @@
     const retry = canWrite && !needsReview(part) && ['failed', 'cancelled'].includes(part.state)
       ? `<button data-retry="${part.job_id}">重試本段</button>` : '';
     const missing = canWrite && part.state === 'saved'
-      ? `<label>補送本段原始檔<input type="file" data-part-file="${part.id}" accept="audio/*,video/*,.mkv,.wmv" aria-label="補送第 ${part.position} 段原始檔"></label>` : '';
+      ? `<label>補送本段原始檔<input type="file" data-part-file="${part.id}" accept="audio/*,video/*,.mkv,.wmv" aria-label="補送第 ${part.position} 段原始檔" aria-describedby="upload-error-${part.id}"></label>
+         <p id="upload-error-${part.id}" class="warning" role="alert" hidden></p>` : '';
     const move = editable ? `
       <button data-move="${part.id}" data-direction="-1" ${index === 0 ? 'disabled' : ''} aria-label="第 ${part.position} 段上移">上移</button>
       <button data-move="${part.id}" data-direction="1" ${index === course.parts.length - 1 ? 'disabled' : ''} aria-label="第 ${part.position} 段下移">下移</button>` : '';
@@ -236,6 +253,7 @@
     if ($('part-list').renderedRows !== rows) {
       $('part-list').innerHTML = rows;
       $('part-list').renderedRows = rows;
+      syncPartUploads();
     }
     $('stale-notes').hidden = !course.notes_markdown || course.notes_current;
     if ($('course-notes').dataset.markdown !== course.notes_markdown) {
@@ -283,10 +301,30 @@
     await loadDetail(); await loadCourses();
   }
 
-  $('create-course').addEventListener('submit', event => { event.preventDefault(); action(async()=>{
-    const c = await api('/training/courses',json('POST',{title:$('course-title').value.trim(),processing_mode:$('course-mode').value}));
-    $('course-title').value=''; await choose(c.id);
-  }); });
+  function titleError(message) {
+    $('course-title-error').textContent = message;
+    $('course-title-error').hidden = !message;
+    $('course-title').setAttribute('aria-invalid', String(Boolean(message)));
+    if (message) $('course-title').focus();
+  }
+  $('course-title').addEventListener('input', () => titleError(''));
+  $('create-course').addEventListener('submit', event => {
+    event.preventDefault();
+    action(async () => {
+      const title = $('course-title').value.trim();
+      if (!title) return titleError('請輸入課程名稱，不能只有空白。');
+      titleError('');
+      let created;
+      try {
+        created = await api('/training/courses', json('POST', {title, processing_mode:$('course-mode').value}));
+      } catch (err) {
+        if (err.titleInvalid) return titleError(err.message);
+        throw err;
+      }
+      $('course-title').value = '';
+      await choose(created.id);
+    });
+  });
   $('course-list').addEventListener('click', event => {const b=event.target.closest('[data-course]'); if(b) action(()=>choose(Number(b.dataset.course)));});
   $('back-courses').onclick=()=>{closeDraft(); document.body.classList.remove('has-course'); $('course-detail').hidden=true; $('choose-course').hidden=false; courseId=null; selectedPart=null; $('course-player').pause(); history.replaceState(null,'',location.pathname);};
   $('open-draft').onclick = () => openDraft();
@@ -312,23 +350,47 @@
     if(retry) {await api(`/jobs/${retry.dataset.retry}/retry`,{method:'POST'});await loadDetail();}
     if(move) {const ids=course.parts.map(p=>p.id),i=ids.indexOf(move.dataset.move),j=i+Number(move.dataset.direction);[ids[i],ids[j]]=[ids[j],ids[i]];await api(`/training/courses/${course.id}/order`,json('PUT',{part_ids:ids,version:course.version}));await loadDetail();}
   }));
+  // Polling can replace an entire row during the POST. Keep the lock and any
+  // retry instructions on the affected part, independent of the page alert.
+  function syncPartUploads() {
+    for (const input of $('part-list').querySelectorAll('[data-part-file]')) {
+      const state = partUploads.get(input.dataset.partFile);
+      input.disabled = Boolean(state?.pending);
+      const message = $('upload-error-' + input.dataset.partFile);
+      setText(message, state?.error || '');
+      message.hidden = !state?.error;
+    }
+  }
   $('part-list').addEventListener('change', event => {
     const input = event.target.closest('[data-part-file]');
     const file = input?.files?.[0];
-    if (!file) return;
+    if (!file || partUploads.get(input.dataset.partFile)?.pending) return;
     action(async () => {
       const part = course.parts.find(p => p.id === input.dataset.partFile);
       if (!part) throw new Error('段落已變更，請更新狀態後再選擇檔案。');
-      input.disabled = true;
-      const form = new FormData();
-      form.append('file', file);
-      form.append('training_part_id', part.id);
-      form.append('processing_mode', course.processing_mode);
+      const target = course.id;
+      partUploads.set(part.id, {pending:true});
+      syncPartUploads();
       try {
+        const form = new FormData();
+        form.append('file', file);
+        form.append('training_part_id', part.id);
+        form.append('processing_mode', course.processing_mode);
         await api('/upload-media', {method: 'POST', body: form});
-        $('part-status').textContent = '本段已補送，可繼續下一段。';
+        partUploads.delete(part.id);
+        if (courseId === target) $('part-status').textContent = '本段已補送，可繼續下一段。';
+      } catch (err) {
+        partUploads.set(part.id, {error:`第 ${part.position} 段補送未確認。${err.message} 若仍等待送出，請重新選擇原始檔。`});
+        if (courseId === target) {
+          syncPartUploads();
+          $('upload-error-' + part.id)?.scrollIntoView({block:'nearest'});
+        }
       } finally {
-        await loadDetail();
+        input.value = '';
+        if (courseId === target) {
+          try { await loadDetail(); }
+          finally { syncPartUploads(); }
+        }
       }
     });
   });

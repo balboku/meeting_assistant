@@ -1,33 +1,100 @@
 /* Source-specific monitoring and explicit, persistent processing policy. */
 window.MeetingQuality = (() => {
   let context=null, timer=null, interrupted=false, recordedMode=null;
-  function mode(recording=false) { return (recording && recordedMode) || document.getElementById(recording?'rec-processing-mode':'upload-processing-mode')?.value || 'cloud'; }
+  let policy = null, loading = false, locked = false;
+  // undefined = ordinary recording; null = still waiting for a course's fixed mode.
+  let courseMode = Number(new URLSearchParams(location.search).get('training_course')) ? null : undefined;
+  const fields = [];
+
+  function allowed(value) {
+    if (loading) return false;
+    return value === 'local' ? policy?.local_transcription === true :
+      value === 'cloud' && policy?.cloud_enabled === true;
+  }
+
+  function mode(recording = false) {
+    if (recording && recordedMode) return recordedMode;
+    const select = document.getElementById(recording ? 'rec-processing-mode' : 'upload-processing-mode');
+    const value = recording && courseMode !== undefined ? courseMode : select?.value;
+    return allowed(value) ? value : null;
+  }
+
   function controls() {
-    for(const [inputId,id] of [['custom-vocabulary','upload-processing-mode'],['rec-vocabulary','rec-processing-mode']]) {
-      const anchor=document.getElementById(inputId)?.closest('.form-group'); if(!anchor)continue;
-      const group=document.createElement('div');group.className='form-group';
-      const label=document.createElement('label');label.className='form-label';label.htmlFor=id;label.textContent='資料處理方式';
-      const select=document.createElement('select');select.className='form-input';select.id=id;
-      for(const [value,caption] of [['cloud','一般：雲端轉錄與摘要'],['local','機密：本地逐字稿，摘要人工整理']]) {
-        const option=document.createElement('option');option.value=value;option.textContent=caption;select.append(option);
-      }
-      group.append(label,select);anchor.after(group);
+    for (const [inputId, id] of [['custom-vocabulary','upload-processing-mode'], ['rec-vocabulary','rec-processing-mode']]) {
+      const anchor = document.getElementById(inputId)?.closest('.form-group');
+      if (!anchor) continue;
+      const group = document.createElement('div');
+      group.className = 'form-group';
+      const label = document.createElement('label');
+      label.className = 'form-label';
+      label.htmlFor = id;
+      label.textContent = '資料處理方式';
+      const select = document.createElement('select');
+      select.className = 'form-input';
+      select.id = id;
+      select.add(new Option('一般：雲端轉錄與摘要', 'cloud'));
+      select.add(new Option('機密：本地逐字稿，摘要人工整理', 'local'));
+      const note = document.createElement('p');
+      note.className = 'form-hint';
+      note.id = id + '-status';
+      note.setAttribute('role', 'status');
+      select.setAttribute('aria-describedby', note.id);
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary';
+      retry.textContent = '重新確認處理方式';
+      retry.addEventListener('click', configurePolicy);
+      group.append(label, select, note, retry);
+      anchor.after(group);
+      fields.push({select, note, retry, recording: id === 'rec-processing-mode'});
     }
   }
+
+  function refreshControls(updateStatus = true) {
+    for (const {select, note, retry, recording} of fields) {
+      const fixed = recording && courseMode !== undefined;
+      select.options[0].disabled = !allowed('cloud');
+      select.options[1].disabled = !allowed('local');
+      if (fixed) select.value = courseMode || '';
+      else if (!policy || (!policy.cloud_enabled && !policy.local_transcription)) select.value = '';
+      else if (!select.value && !loading) select.value = allowed('cloud') ? 'cloud' : 'local';
+      const available = allowed(select.value);
+      select.hidden = !policy || loading;
+      select.disabled = !available || fixed || (recording && locked);
+      retry.hidden = loading || available || (policy && fixed && !courseMode);
+      retry.disabled = loading || locked;
+      if (loading) note.textContent = '正在確認可用的處理方式…';
+      else if (!policy) note.textContent = '無法確認處理方式，請重試。確認前不會送出影音。';
+      else if (fixed && !courseMode) note.textContent = '請先確認課程已開放錄製。';
+      else if (!available) note.textContent = '目前無法使用指定的處理方式。請先保留原檔，聯絡管理員後重試。';
+      else if (!allowed('local')) note.textContent = '本地模型尚未就緒，機密錄音請先保留，待管理員安裝後上傳。';
+      else note.textContent = allowed('cloud') ? '機密模式不外送；本地逐字稿仍需人工整理摘要。' : '此服務禁止外送，只使用本地轉錄。';
+    }
+    document.getElementById('btn-rec-start').disabled = locked || !mode(true);
+    if (updateStatus && !locked) updateRecordingModeOptions();
+    updateUploadActionState();
+  }
+
   async function configurePolicy() {
+    if (loading || locked) return;
+    loading = true;
+    refreshControls();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const response=await fetch('/knowledge/capabilities');if(!response.ok)return;
-      const caps=await response.json();
-      for(const id of ['upload-processing-mode','rec-processing-mode']) {
-        const select=document.getElementById(id);if(!select)continue;
-        select.options[0].disabled=!caps.cloud_enabled;
-        select.options[1].disabled=!caps.local_transcription;
-        if(!caps.cloud_enabled&&!select.disabled)select.value='local';
-        const note=document.createElement('p');note.className='form-hint';
-        note.textContent=!caps.local_transcription?`${caps.cloud_enabled?'':'此服務禁止外送；'}本地模型尚未就緒，機密錄音請先保留，待管理員安裝後上傳。`:!caps.cloud_enabled?'此服務禁止外送，只使用本地轉錄。':'機密模式不外送；本地逐字稿仍需人工整理摘要。';
-        select.after(note);
-      }
-    }catch{ /* Server validates again on submit; preserve recoverable recordings. */ }
+      const response = await fetch('/knowledge/capabilities', {cache:'no-store', signal:controller.signal});
+      if (!response.ok) throw new Error();
+      const caps = await response.json();
+      if (typeof caps.cloud_enabled !== 'boolean' || typeof caps.local_transcription !== 'boolean') throw new Error();
+      policy = caps;
+    } catch {
+      policy = null;
+    } finally {
+      clearTimeout(timeout);
+      loading = false;
+      refreshControls();
+      window.RecordingRecovery?.policyUpdated?.();
+    }
   }
   async function stop() { if(timer)clearInterval(timer);timer=null; if(context){await context.close().catch(()=>{});context=null;} }
   async function monitor(stream) {
@@ -48,8 +115,14 @@ window.MeetingQuality = (() => {
   }
   controls();
   configurePolicy();
-  return {mode,monitor,stop,warning:()=>interrupted?'音訊品質警示：系統音訊曾中斷，請檢查錄製完整性。':'',
-    lock:locked=>{const select=document.getElementById('rec-processing-mode');if(select){if(locked){recordedMode=select.value;interrupted=false;}select.disabled=locked;}},
+  return {mode,allowed,monitor,stop,warning:()=>interrupted?'音訊品質警示：系統音訊曾中斷，請檢查錄製完整性。':'',
+    setCourseMode(value) { courseMode = value ?? null; refreshControls(); },
+    lock(value) {
+      recordedMode = value ? mode(true) : null;
+      locked = value;
+      if (locked) interrupted = false;
+      refreshControls(false);
+    },
     openCitation:async()=>{
       const params=new URLSearchParams(location.search), id=Number(params.get('meeting')),seconds=Number(params.get('t'));
       if(Number.isInteger(id)&&id>0){await openDetail(id);if(params.has('t')&&Number.isFinite(seconds)&&seconds>=0)cueSourceMedia(seconds);}

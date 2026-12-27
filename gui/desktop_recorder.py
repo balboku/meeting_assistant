@@ -5,10 +5,10 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
-import webbrowser
+from tkinter import ttk, messagebox, simpledialog
 
 from gui.dual_recorder import DualRecorder, available_devices
+from gui.open_targets import open_path, open_upload_page
 
 
 class DesktopRecorder(tk.Tk):
@@ -47,8 +47,8 @@ class DesktopRecorder(tk.Tk):
         self.record.pack(fill="x", pady=5)
         self.open_folder = ttk.Button(frame, text="開啟錄音資料夾", command=self.show_files, state="disabled")
         self.open_folder.pack(fill="x", pady=5)
-        ttk.Button(frame, text="開啟會議系統上傳", command=lambda: webbrowser.open(
-            os.getenv("MEETING_SERVER_URL", "http://192.168.20.62:8001/history"))).pack(fill="x", pady=5)
+        self.upload_url = os.getenv("MEETING_SERVER_URL", "").strip()
+        ttk.Button(frame, text="開啟會議系統上傳", command=self.show_upload).pack(fill="x", pady=5)
         self.after(200, self.poll)
         self.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -117,8 +117,22 @@ class DesktopRecorder(tk.Tk):
         self.after(200, self.poll)
 
     def show_files(self):
-        if self.recorder.folder:
-            os.startfile(self.recorder.folder)
+        try:
+            open_path(self.recorder.folder, folder=True)
+        except ValueError as exc:
+            messagebox.showwarning("無法開啟錄音資料夾", str(exc), parent=self)
+
+    def show_upload(self):
+        url = self.upload_url or simpledialog.askstring(
+            "開啟會議系統上傳", "請貼上會議首頁網址（不含登入憑證），或取消後自行開啟瀏覽器。", parent=self)
+        if url is None:
+            return
+        try:
+            open_upload_page(url.strip())
+            self.upload_url = url.strip()
+        except ValueError as exc:
+            self.upload_url = ""
+            messagebox.showwarning("無法開啟會議系統", str(exc), parent=self)
 
     def close(self):
         if self.busy:

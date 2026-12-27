@@ -17,7 +17,8 @@
     <section id="courses-panel" aria-label="課程清單">
       <details id="create-section"><summary>建立課程</summary>
         <form id="create-course">
-          <label for="course-title">課程名稱</label><input id="course-title" maxlength="200" required placeholder="例如：AI 企業流程實作">
+          <label for="course-title">課程名稱</label><input id="course-title" maxlength="200" required aria-describedby="course-title-error" placeholder="例如：AI 企業流程實作">
+          <span class="warning" id="course-title-error" role="alert" hidden></span>
           <label for="course-mode">資料處理方式</label>
           <select id="course-mode"><option value="cloud">一般：雲端轉錄與課程筆記</option><option value="local">機密：本地逐字稿，筆記人工整理</option></select>
           <button class="primary" type="submit">建立課程</button>

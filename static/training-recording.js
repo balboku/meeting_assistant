@@ -28,7 +28,7 @@ window.TrainingRecording = (() => {
 
   async function opened() {
     if(!courseId)return;
-    banner();$('btn-rec-start').disabled=true;
+    banner();MeetingQuality.setCourseMode(null);
     try {
       await load();$('training-recording-title').textContent=`課程：${course.title}`;
       const sessions=await RecordingRecovery.listSessions().catch(()=>[]);
@@ -39,10 +39,9 @@ window.TrainingRecording = (() => {
       $('rec-title').placeholder='例如：上午第一節';
       $('rec-processing-mode').options[0].textContent='一般：雲端轉錄與課程筆記';
       $('rec-processing-mode').options[1].textContent='機密：本地逐字稿，筆記人工整理';
-      const mode=$('rec-processing-mode');if(mode){mode.value=course.processing_mode;mode.disabled=true;}
       $('btn-rec-stop').textContent='休息並保存本段';
       $('btn-rec-start').textContent=course.parts.length?'繼續下一段錄製':'開始本段錄製';
-      $('btn-rec-start').disabled=false;
+      MeetingQuality.setCourseMode(course.processing_mode);
       $('training-recording-status').textContent='本段保存後可立即續錄，AI 會在背景處理。';
     }catch(error){$('training-recording-status').textContent=error.message;}
   }
@@ -51,7 +50,6 @@ window.TrainingRecording = (() => {
     if(!courseId)return;
     if(!course || course.status!=='open')throw new Error('請返回課程確認開課狀態後再錄製。');
     clientId=crypto.randomUUID();
-    const mode=$('rec-processing-mode');if(mode)mode.value=course.processing_mode;
   }
 
   async function saved(session, blob) {
@@ -78,6 +76,6 @@ window.TrainingRecording = (() => {
     return true;
   }
 
-  if(courseId)opened().then(()=>openRecordModal());
+  if(courseId)queueMicrotask(openRecordModal);
   return {opened,prepare,saved,metadata:()=>courseId?{trainingCourseId:courseId,trainingClientId:clientId}: {}};
 })();
