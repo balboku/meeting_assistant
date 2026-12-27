@@ -972,6 +972,7 @@ def replicate_record_snapshot(
     offsite_dir: Path,
     *,
     keep: int = 5,
+    check_active=lambda: None,
 ) -> Path:
     """Atomically replicate one verified snapshot to a distinct backup root."""
     source = Path(snapshot_path)
@@ -993,6 +994,7 @@ def replicate_record_snapshot(
         with zipfile.ZipFile(source) as archive:
             manifest = json.loads(archive.read("manifest.json"))
         # Publish all independently verified objects before the referring ZIP.
+        check_active()
         replicate_media(source, manifest, destination)
         destination_matches = False
         if destination.is_file() and destination.stat().st_size == source.stat().st_size:
@@ -1015,10 +1017,12 @@ def replicate_record_snapshot(
             copied_digest = _sha256_file(temp_destination)
             if copied_digest != source_digest:
                 raise OSError("異地備份 SHA-256 驗證失敗")
+            check_active()
             temp_destination.replace(destination)
 
         # Byte identity with the already fully verified source proves the
         # replicated archive has the same manifest, members, and SQLite DB.
+        check_active()
         _remember_record_snapshot_verification(destination, verification)
         checksum_path.write_text(
             f"{source_digest}  {destination.name}\n",
@@ -1034,6 +1038,7 @@ def replicate_record_snapshot(
     )
     if verification.get("recoverability_complete"):
         for stale in snapshots[max(keep, 1):]:
+            check_active()
             stale.unlink()
             stale.with_suffix(f"{stale.suffix}.sha256").unlink(missing_ok=True)
     return destination
@@ -1362,6 +1367,7 @@ def run_startup_maintenance(
     backup_min_interval_hours: int = 168,
     force_backup: bool = False,
     markdown_dir: Path | None = None,
+    check_active=lambda: None,
 ) -> dict[str, object]:
     """Run weekly changed-only backup policy, replication, and DB maintenance."""
     interval_hours = max(1, int(backup_min_interval_hours))
@@ -1402,6 +1408,7 @@ def run_startup_maintenance(
         or not snapshot_usable
         or (data_changed and interval_due)
     )
+    check_active()
     backup_path = (
         backup_database(db_path=db_path, backup_dir=backup_dir, keep=backup_keep)
         if backup_created
@@ -1412,6 +1419,7 @@ def run_startup_maintenance(
         or not snapshot_usable
         or (data_changed and backup_created)
     )
+    check_active()
     snapshot_path = (
         Path(str(existing_snapshot["path"]))
         if snapshot_reused
@@ -1424,15 +1432,18 @@ def run_startup_maintenance(
             keep=snapshot_keep,
         )
     )
+    check_active()
     offsite_path = (
         replicate_record_snapshot(
             snapshot_path,
             offsite_backup_dir,
             keep=backup_keep,
+            check_active=check_active,
         )
         if offsite_backup_dir is not None
         else None
     )
+    check_active()
     maintenance = maintain_database(db_path=db_path)
     return {
         "backup_path": str(backup_path),

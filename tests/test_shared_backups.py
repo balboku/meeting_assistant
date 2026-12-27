@@ -112,6 +112,15 @@ class SharedBackupTests(unittest.TestCase):
         self.assertTrue(old.exists())
         self.assertFalse((self.offsite / two.name).exists())
 
+    def test_lost_maintenance_lease_stops_publication(self):
+        snapshot = self.snapshot()
+        guard = mock.Mock(side_effect=RuntimeError("lease lost"))
+        with self.assertRaisesRegex(RuntimeError, "lease lost"):
+            maintenance.replicate_record_snapshot(snapshot, self.offsite, check_active=guard)
+        self.assertFalse((self.offsite / snapshot.name).exists())
+        self.assertFalse(list(self.offsite.rglob("*.tmp")))
+        self.assertTrue(maintenance.verify_record_snapshot(snapshot)["ok"])
+
     def test_portable_export_is_standalone_and_refuses_overwrite(self):
         snapshot = self.snapshot()
         exported = export_snapshot(snapshot, self.root / "portable/full.zip")
