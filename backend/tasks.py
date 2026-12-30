@@ -56,6 +56,7 @@ from backend.model_routing import candidates as _model_candidates, cache_candida
 from backend.transcribe_adapter import MODEL as TRANSCRIBE_MODEL, generate_transcription
 from backend.job_checkpoints import ACTIVE_CHECKPOINTS, JobCheckpoints, checkpointed, quota_resume, shared_cache_allowed, load_verified_segment, save_verified_segment
 from backend.database import get_job
+from backend.source_audio import SUPPORTED_MEDIA_FORMATS
 from backend.company_vocabulary import ACTIVE_VOCABULARY, preserve_approved_terms
 from backend.processing_context import processing_context
 from backend.processing_policy import require_cloud, require_cloud_for_meeting
@@ -4739,23 +4740,6 @@ def _clear_segment_recovery_plan(
     except OSError:
         pass
 
-
-SUPPORTED_MEDIA_FORMATS = {
-    ".mp3": "audio/mpeg",
-    ".wav": "audio/wav",
-    ".m4a": "audio/mp4",
-    ".aac": "audio/aac",
-    ".ogg": "audio/ogg",
-    ".flac": "audio/flac",
-    ".webm": "audio/webm",
-    ".mp4": "video/mp4",
-    ".mov": "video/quicktime",
-    ".avi": "video/x-msvideo",
-    ".mkv": "video/x-matroska",
-    ".mpeg": "video/mpeg",
-    ".mpg": "video/mpeg",
-    ".wmv": "video/x-ms-wmv",
-}
 
 MULTILINGUAL_TRANSCRIPT_POLICY = """
 【多語言處理規則】

@@ -10,6 +10,31 @@ import threading
 from pathlib import Path
 from typing import Collection
 
+from backend.recovery_policy import is_recovery_subsegment_name
+
+SUPPORTED_MEDIA_FORMATS = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".webm": "audio/webm",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".avi": "video/x-msvideo",
+    ".mkv": "video/x-matroska",
+    ".mpeg": "video/mpeg",
+    ".mpg": "video/mpeg",
+    ".wmv": "video/x-ms-wmv",
+}
+SOURCE_AUDIO_TEMP_PREFIXES = ("_seg_", "_sub__", "_gap_", "_speech_focus_")
+
+
+def is_source_audio_temp_segment_name(name: str) -> bool:
+    return name.startswith(SOURCE_AUDIO_TEMP_PREFIXES) or is_recovery_subsegment_name(name)
+
+
 logger = logging.getLogger("MeetingAssistant.SourceAudio")
 
 HASH_READ_CHUNK_BYTES = 1024 * 1024
