@@ -67,12 +67,12 @@ class MinutesViewTests(unittest.TestCase):
         r = record(); d = r["structured_summary"]["final_decisions"][0]
         d.update(status="pending", basis="只有測試通過才發包")
         output = topic_minutes_markdown(r)
-        self.assertIn("待確認", output); self.assertIn("只有測試通過才發包", output)
+        self.assertIn("尚未定案", output); self.assertIn("只有測試通過才發包", output)
 
     def test_review_status_is_never_implicitly_approved(self):
         r = record(); v = build_minutes_view(r)
         self.assertEqual(v["review_status"], "generated")
-        self.assertIn("尚未複核", topic_minutes_markdown(r))
+        self.assertIn("文件審查狀態：AI 產出", topic_minutes_markdown(r))
         r["review_status"] = "approved"
         self.assertIn("文件審查狀態：已核准", topic_minutes_markdown(r))
 
@@ -107,8 +107,10 @@ class MinutesViewTests(unittest.TestCase):
         r = record(); r["quality_review_segment_details"] = [{"start_seconds": 0, "end_seconds": 100}]
         r["structured_summary"]["action_items"][0].update(owner="發言者 A", due="未提及")
         output = topic_minutes_markdown(r)
-        for warning in ("人工審查：已人工複核", "來源需複核", "負責人姓名待確認", "期限待確認"):
+        for warning in ("人工審查：已人工複核", "來源有品質提示"):
             self.assertIn(warning, output)
+        self.assertNotIn("負責人姓名待確認", output)
+        self.assertNotIn("期限待確認", output)
 
     def test_duplicate_or_unsafe_ids_fall_back(self):
         for key in ["D1", '<img onerror="bad">', "R1' onclick='bad"]:
@@ -203,6 +205,37 @@ class MinutesViewIntegrationTests(unittest.TestCase):
                 self.assertEqual(result.tables[0].cell(0,0).text, "受控範本表頭")
                 self.assertIn("Keep the English original.", text); self.assertIn("保留英文原文。", text)
                 self.assertEqual("議題式會議紀錄" in text, layout == "topics")
+
+    def test_unreviewed_minutes_with_warnings_download_both_word_files(self):
+        from io import BytesIO
+        from docx import Document
+        from tests.http_helpers import asgi_request
+        from backend import main
+
+        r = record()
+        r.update(review_status="needs_review", structured_items=[],
+                 quality_report={"blocking_segment_indices": [0], "warnings": ["音量偏低"]})
+        r["structured_summary"]["action_items"][0]["confirmation_required"] = ["owner", "due"]
+        original = deepcopy(r)
+        with tempfile.TemporaryDirectory() as directory:
+            template = Path(directory) / "template.docx"
+            doc = Document()
+            doc.add_table(rows=6, cols=2)
+            doc.save(template)
+            with mock.patch.dict(os.environ, {"MEETING_DOCX_TEMPLATE_PATH": str(template)}), \
+                 mock.patch.object(main, "get_meeting", return_value=r), \
+                 mock.patch.object(main, "Path", return_value=Path(directory)):
+                for layout in ("topics", "original"):
+                    response = asgi_request(main.app, "GET", f"/meetings/1/export/docx?layout={layout}")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn("attachment", response.headers["content-disposition"])
+                    word = Document(BytesIO(response.content))
+                    body = "".join(word.element.body.xpath(".//w:t/text()"))
+                    for expected in ("採用方案", "完成測試", "未提及", "Keep the English original."):
+                        self.assertIn(expected, body)
+                    self.assertNotIn("欄位待確認", body)
+                    self.assertNotIn("已核准", body)
+        self.assertEqual(r, original)
 
     def test_invalid_export_layout_rejected(self):
         from backend import main

@@ -54,7 +54,7 @@
     },
     refreshConfig() {
       if (hint) {
-        hint.textContent = `僅支援含可讀文字的 .docx，單檔上限 ${formatBytes(maxBytes())}；本次狀態仍以本次逐字稿為準。`;
+        hint.textContent = `僅支援含可讀文字的 .docx，單檔上限 ${formatBytes(maxBytes())}；只供背景參考，不追蹤前次待辦。`;
       }
       if (selectedFile && selectedFile.size > maxBytes()) select(selectedFile);
     },

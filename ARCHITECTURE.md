@@ -142,7 +142,7 @@ meeting_assistant/
 | `meeting_items` | 將 D/R/A 逐項保存成 JSON 索引，保留證據時間、逐項複核／核准狀態、複核者與備註。 |
 | `meeting_evidence` | 保存補充附件檔名、路徑、SHA-256、分析內容與對應 revision。 |
 | `meeting_evidence_items` | 將補充佐證關聯到一或多個 D/R/A 項目；關聯可與文件版本、附件雜湊一併稽核。 |
-| `meeting_confirmation_tasks` | schema v6 的人工確認佇列；保存缺少的負責人、期限或時間碼及 resolved/waived 證據。 |
+| `meeting_confirmation_tasks` | 保留 schema v6 的歷史資料與備份相容性，無新建、列出或處理佇列的功能。 |
 | `meeting_fts` | SQLite FTS5 虛擬表，索引 `title`、`source_audio`、`summary`、`output_path`，支援快速的欄位搜尋。 |
 | `meeting_content_fts` | SQLite FTS5 虛擬表，索引每筆會議的完整 Markdown 內容，支援逐字稿搜尋。 |
 | `meeting_revisions` | 保存人工修訂摘要或逐字稿前的完整舊版 Markdown，供回溯 AI 原稿與修改歷史。 |
@@ -171,7 +171,7 @@ Web 歷史頁可從 `/meetings/{id}/source-media` 串流保留的原始錄音或
 | `backend.review_workflow` | 文件與 D/R/A 逐項狀態轉換、回捲規則 | 不處理 HTTP 或畫面 |
 | `backend.evidence` | 附件複製、分析與提交 | 未完成資料庫交易前不得留下孤兒附件 |
 | `backend.maintenance` | 一致性備份、記錄快照、驗證與安全還原 | 還原不得覆寫非空目錄 |
-| `backend.confirmation_queue` / `confirmation_api` | 歷史 D/R/A 回填後的缺漏確認、解決與 UI API | 不猜測負責人、期限或時間碼 |
+| `backend.structured_backfill` | 顯式執行的舊格式 D/R/A 匯入，啟動時不執行 | 不建立補欄任務，不猜測負責人、期限或時間碼 |
 | `backend.structured_minutes` | 規則式解析既有標準 Markdown D/R/A | 只回填原文存在的欄位 |
 | `backend.capacity` | DB、媒體、備份與磁碟容量健康門檻 | 不做自動刪除 |
 | `backend.database` | schema、交易與查詢 | 不反向依賴 review domain 或路由授權 |
@@ -249,7 +249,7 @@ Human Confirmed：使用者要求 commit／push／部署。本次將先前已同
 | 優先級 | 驗收範圍 | 完成證據 |
 | --- | --- | --- |
 | **P0** | 資料完整性、任務血緣、備份一致性、權限邊界 | schema v6 FK/CHECK、原子 meeting/job commit、generation fencing、本機/API session RBAC、全 mutation audit |
-| **P1** | 結構化逐項審查與佐證鏈 | 28 筆歷史 D/R/A 回填、逐項 API/UI、`meeting_confirmation_tasks`、`meeting_evidence_items` |
+| **P1** | 結構化逐項審查與佐證鏈 | 28 筆歷史 D/R/A 回填、選用逐項複核 API/UI、`meeting_evidence_items` |
 | **P2** | 可觀測性與還原能力 | live/readiness 分離、queue/attempt/lease 指標；本機＋異地 v2 快照、缺檔降級語意、可執行 runtime 還原 |
 | **P3** | 維護邊界與容量限制 | review/database 循環移除、全 backend cycle guard、函式／行數守門、容量門檻、bounded restart、依賴弱點掃描 |
 

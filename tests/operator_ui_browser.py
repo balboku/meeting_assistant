@@ -1,5 +1,7 @@
 """Isolated operator workflow checks: python tests/operator_ui_browser.py."""
 from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import io
 import wave
 import re
@@ -7,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from ui_recovery_browser import FIXTURES, ORIGIN, ROOT, SAMPLE
+from ui_recovery_browser import FIXTURES, ROOT, SAMPLE
 
 
 TITLES = ["產品開發週會", "第三季營運回顧與下季目標", "跨部門協調會議", "教育訓練｜新進同仁操作實務",
@@ -39,7 +41,21 @@ METRICS = dict(jobs=dict(total=10, by_status=dict(processing=1, done=9)),
                meetings=dict(needs_review=1, quality_recording=1))
 
 
-def check(browser, width, height):
+class DownloadFixture(BaseHTTPRequestHandler):
+    """Chrome can bypass route interception for native <a download> requests."""
+    def do_GET(self):
+        url = urlsplit(self.path)
+        layout = parse_qs(url.query).get("layout", [""])[0]
+        if url.path != "/meetings/80/export/docx" or layout not in ("original", "topics"):
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        self.send_header("Content-Disposition", f'attachment; filename="{layout}.docx"')
+        self.end_headers()
+        self.wfile.write(b"fixture")
+
+
+def check(browser, width, height, origin):
     context = browser.new_context(viewport=dict(width=width, height=height),
                                   service_workers="block", locale="zh-TW")
     page = context.new_page()
@@ -56,7 +72,10 @@ def check(browser, width, height):
         req = route.request
         url = urlsplit(req.url)
         path = url.path
-        if req.url.startswith(ORIGIN + "/") and req.method == "GET":
+        if "confirmation-tasks" in path or "confirmation-queue" in path:
+            errors.append("Unexpected queue request: " + path)
+            return route.abort()
+        if req.url.startswith(origin + "/") and req.method == "GET":
             if path in failures:
                 return route.fulfill(status=503, json={"detail": "暫時中斷"})
             if path.startswith("/static/"):
@@ -69,7 +88,11 @@ def check(browser, width, height):
                            and ("needs_review" not in query or r.get("needs_review"))]
                 return route.fulfill(json=dict(total=state.get("total", len(records)), records=records))
             if re.fullmatch("/meetings/[0-9]+", path):
+                if path in state:
+                    return route.fulfill(json=state[path])
                 return route.fulfill(json=next(r for r in RECORDS if r["id"] == int(path[10:])))
+            if path == "/meetings/80/export/docx":
+                return route.continue_()
             if path.endswith("/source-media"):
                 audio = io.BytesIO()
                 with wave.open(audio, "wb") as track:
@@ -112,7 +135,7 @@ def check(browser, width, height):
     page.on("response", lambda r: errors.append(r.status) if r.status >= 400 else None)
     page.on("console", lambda c: errors.append(c.text) if c.type == "error" else None)
     try:
-        page.goto(ORIGIN + "/static/index.html")
+        page.goto(origin + "/static/index.html")
         page.reload(wait_until="networkidle")
         expect(find(".card")).to_have_count(9)
         expect(find("#total-count")).to_have_text("9")
@@ -122,11 +145,8 @@ def check(browser, width, height):
         expect(find(".card").first).to_be_in_viewport()
         expect(find(".card-delete-button")).not_to_be_visible()
         snapshot("home")
-        warning = find(".card").nth(2)
-        warning.locator(".row-warnings summary").click()
-        expect(warning.locator(".card-quality-action").first).to_be_visible()
-        expect(find("#detail-panel")).not_to_be_visible()
-        warning.locator(".row-warnings summary").click()
+        expect(find(".card-check, .row-warnings, #ops-confirmation-count")).to_have_count(0)
+        expect(find("#ops-attention")).to_be_empty()
         find("#btn-open-record").click()
         expect(find("#btn-rec-start")).to_be_enabled()
         expect(find("#rec-processing-mode")).to_be_visible()
@@ -166,7 +186,15 @@ def check(browser, width, height):
         for kind in ("topics", "original"):
             expect(find(f'a[download][href$="export/docx?layout={kind}"]')).to_be_visible()
         expect(find("#rerun-meeting-button")).not_to_be_visible()
+        expect(find(".optional-review > summary")).to_have_text("人工複核（選用）")
+        expect(find(".optional-review > p")).not_to_be_visible()
+        expect(find(".mr-body")).to_contain_text("展示時間訂於下週三")
+        expect(find(".mr-body")).to_contain_text("彙整測試結果")
         snapshot("detail")
+        find(".optional-review > summary").press("Enter")
+        expect(find(".optional-review > p")).to_be_visible()
+        expect(find(".meeting-review-action").first).to_be_visible()
+        find(".optional-review > summary").click()
         find(".reader-tools summary").click()
         expect(find("#edit-summary-button")).to_be_visible()
         find(".card-delete-button").click()
@@ -229,9 +257,14 @@ def check(browser, width, height):
         expect(find("#ops-total-jobs")).to_have_text("10")
         expect(find("#ops-backup-storage")).to_contain_text("288")
         snapshot("system")
+        expect(find("#ops-quality-recording-tile")).not_to_be_visible()
+        find(".quality-stats summary").click()
         find("#ops-quality-recording-tile").press("Enter")
         expect(find(".card")).to_have_count(1)
         expect(find("#quality-type-filter")).to_have_value("recording")
+        find(".row-warnings summary").click()
+        expect(find(".card-quality-action").first).to_be_visible()
+        expect(find("#detail-panel")).not_to_be_visible()
         find("#needs-review-filter").uncheck()
         expect(find(".card")).to_have_count(9)
         find("#filter-toggle").click()
@@ -270,8 +303,23 @@ def exercise_states(page, state, failures, snapshot):
     expect(find(".detail-placeholder button")).to_be_visible()
     snapshot("failed-detail", negative=True)
     failures.clear()
+    state["/meetings/80"] = dict(RECORDS[0], review_status="reviewed",
+                                 quality_report={"blocking_segment_indices": [0], "warnings": ["錄音音量偏低"]},
+                                 structured_items=[dict(item_key="A1", item_type="action", review_status="generated",
+                                                        payload={"task": "彙整測試結果"})])
     find(".detail-placeholder button").click()
     expect(find(".detail-title")).to_have_text(TITLES[0])
+    expect(find(".quality-tools > summary")).to_contain_text("有提示")
+    find(".optional-review > summary").click()
+    expect(find(".meeting-review-action.approve")).to_be_disabled()
+    expect(find(".meeting-review-copy")).to_contain_text("部分分段有品質問題、尚未完成逐項複核")
+    expect(find(".meeting-review-copy")).to_contain_text("仍可閱讀及下載")
+    snapshot("optional-review")
+    for kind in ("topics", "original"):
+        with page.expect_download() as download:
+            find(f'a[download][href$="export/docx?layout={kind}"]').click()
+        assert download.value.failure() is None, (download.value.url, download.value.failure())
+        assert download.value.suggested_filename == kind + ".docx", download.value.suggested_filename
     find("#back-to-meetings").click()
     state["/health"] = dict(status="warning", runtime=dict(backup=dict(ok=False)))
     state["/jobs"] = dict(total=2, jobs=JOBS + [dict(job_id="demo-failed", status="failed")])
@@ -284,8 +332,13 @@ def exercise_states(page, state, failures, snapshot):
 
 
 if __name__ == "__main__":
-    with sync_playwright() as pw:
-        chrome = pw.chromium.launch(channel="chrome", headless=True, args=["--disable-background-networking"])
-        for dims in [(1440, 900), (390, 844), (1024, 768), (768, 1024), (320, 568), (900, 460)]:
-            check(chrome, *dims)
-        chrome.close()
+    with sync_playwright() as pw, ThreadingHTTPServer(("127.0.0.1", 0), DownloadFixture) as server:
+        origin = f"http://127.0.0.1:{server.server_port}"
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            chrome = pw.chromium.launch(channel="chrome", headless=True, args=["--disable-background-networking"])
+            for dims in [(1440, 900), (390, 844), (1024, 768), (768, 1024), (320, 568), (900, 460)]:
+                check(chrome, *dims, origin)
+            chrome.close()
+        finally:
+            server.shutdown()

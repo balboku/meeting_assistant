@@ -18,14 +18,7 @@
 | 48 | 桌面 | `開啟錄音資料夾 → show_files` |
 | 50 | 桌面 | `開啟會議系統上傳 → webbrowser.open` |
 
-## [static/confirmation-queue.js](../static/confirmation-queue.js)
-
-| 行 | 類型 | 定位線索 |
-| ---: | --- | --- |
-| 92 | 動態按鈕 | `確認` |
-| 93 | 動態按鈕 | `略過` |
-| 142 | 動態按鈕 | `關閉` |
-| 172 | 按鈕角色 | `openQueue` |
+舊版的待確認佇列已停用。「系統資訊」下的品質統計、個別會議的人工複核預設收合；兩種 Word 下載無需複核。
 
 ## [static/index.html](../static/index.html)
 

@@ -24,11 +24,7 @@ from backend.quality_segments import (
     review_segment_label,
     review_segment_label_sort_key,
 )
-from backend.confirmation_schema import (
-    enqueue_confirmation_tasks,
-    ensure_confirmation_tasks_table,
-    required_confirmation_fields,
-)
+from backend.confirmation_schema import ensure_confirmation_tasks_table
 from backend.security_policy import normalize_role
 from backend.schema_migrations import apply_schema_migrations
 from backend.model_availability import is_quota_error, quota_wait_until, daily_quota
@@ -2933,10 +2929,8 @@ def _replace_meeting_items(
     conn.execute("DELETE FROM meeting_items WHERE meeting_id=?", (meeting_id,))
     now = _now()
     for item_type, item_key, position, payload, evidence in _structured_summary_items(structured_summary):
-        confirmation_fields = required_confirmation_fields(item_type, payload, evidence)
-        if confirmation_fields:
-            payload["confirmation_required"] = confirmation_fields
-        cursor = conn.execute(
+        payload.pop("confirmation_required", None)  # Ignore legacy queue metadata.
+        conn.execute(
             """INSERT INTO meeting_items (
                    meeting_id, item_type, item_key, position, payload_json,
                    evidence_json, review_status, created_at, updated_at
@@ -2951,14 +2945,6 @@ def _replace_meeting_items(
                 now,
                 now,
             ),
-        )
-        enqueue_confirmation_tasks(
-            conn,
-            meeting_id=meeting_id,
-            meeting_item_id=int(cursor.lastrowid),
-            payload=payload,
-            field_names=confirmation_fields,
-            now=now,
         )
 
 

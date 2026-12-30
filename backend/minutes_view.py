@@ -16,7 +16,7 @@ from backend.visual_notes import VISUAL_LINE, read_visual_notes, visual_note_lin
 FIELDS = {"discussions": ("discussion_summary", "D", "topic"),
           "decisions": ("final_decisions", "R", "decision"),
           "actions": ("action_items", "A", "task")}
-REVIEW_LABELS = {"generated": "AI 產出，尚未複核", "needs_review": "待重新複核",
+REVIEW_LABELS = {"generated": "AI 產出", "needs_review": "此版本尚未複核",
                  "reviewed": "已人工複核", "approved": "已核准"}
 
 
@@ -113,6 +113,7 @@ def build_minutes_view(record: dict) -> dict:
             if not isinstance(original, dict):
                 return fallback
             item = deepcopy(original)
+            item.pop("confirmation_required", None)
             key = item.get("id")
             if not isinstance(key, str) or not re.fullmatch(prefix + r"\d+", key) or key in ids:
                 return fallback
@@ -120,7 +121,7 @@ def build_minutes_view(record: dict) -> dict:
                 return fallback
             ids.add(key)
             for name in ("related_discussions", "related_decisions", "key_points", "open_questions",
-                         "evidence_timecodes", "source_timecodes", "confirmation_required"):
+                         "evidence_timecodes", "source_timecodes"):
                 item[name] = _strings(item.get(name))
             item["review_status"] = reviews.get(key, "generated")
             codes = item["source_timecodes"] if prefix == "A" else item["evidence_timecodes"]
@@ -157,17 +158,12 @@ def _cell(value) -> str:
 
 
 def _review_note(item: dict) -> str:
-    notes = ["人工審查：" + REVIEW_LABELS.get(item.get("review_status"), "待人工確認")]
+    notes = []
+    status = item.get("review_status")
+    if status in ("reviewed", "approved"):
+        notes.append("人工審查：" + REVIEW_LABELS[status])
     if item.get("review_ranges"):
-        notes.append("來源需複核")
-    if item.get("confirmation_required"):
-        notes.append("欄位待確認")
-    if item["id"].startswith("A"):
-        for label, field in (("負責人", "owner"), ("期限", "due")):
-            if _text(item.get(field)) in {"未提及", "待確認", "不確定"}:
-                notes.append(label + "待確認")
-        if re.fullmatch(r"(?:發言者|Speaker)\s*[A-Z\d]+", _text(item.get("owner")), re.I):
-            notes.append("負責人姓名待確認")
+        notes.append("來源有品質提示")
     return "；".join(notes)
 
 
@@ -179,7 +175,8 @@ def _actions_table(items: list[dict]) -> list[str]:
         task = _text(item.get("task")) + "\n關聯議題：" + _text(item["related_discussions"])
         task += "；關聯決議：" + _text(item["related_decisions"])
         task += "\n佐證：" + _text(item["source_timecodes"])
-        task += "\n" + _review_note(item)
+        if note := _review_note(item):
+            task += "\n" + note
         lines.append("| " + " | ".join(_cell(v) for v in
                      [item["id"], task, item.get("owner"), item.get("due"), item.get("priority")]) + " |")
     return lines + [""]
@@ -190,10 +187,13 @@ def _decision_lines(items: list[dict]) -> list[str]:
         return ["原稿未列明此議題的決議。", ""]
     lines = []
     for item in items:
-        status = {"confirmed": "原稿已確認", "pending": "待確認"}.get(item.get("status"), _text(item.get("status")))
+        status = {"confirmed": "原稿已確認", "pending": "尚未定案"}.get(item.get("status"), _text(item.get("status")))
         lines += [f"**{item['id']} · {status}**", _text(item.get("decision")),
                   "- 依據／條件：" + _text(item.get("basis")),
-                  "- 佐證：" + _text(item["evidence_timecodes"]), "- " + _review_note(item), ""]
+                  "- 佐證：" + _text(item["evidence_timecodes"])]
+        if note := _review_note(item):
+            lines.append("- " + note)
+        lines.append("")
     return lines
 
 
@@ -204,7 +204,7 @@ def topic_minutes_markdown(record: dict, view: dict | None = None, *,
     if not view.get("available"):
         return str(record.get("full_content") or "")
     ds, rs, aa = (view[k] for k in ("discussions", "decisions", "actions"))
-    status = REVIEW_LABELS.get(view["review_status"], "待人工確認")
+    status = REVIEW_LABELS.get(view["review_status"], "未標示")
     lines = [view["prefix_markdown"].rstrip(), "", f"> 文件審查狀態：{status}。決議的「原稿已確認」不等於文件核准。",
              "", "## 議題總覽", "", "關聯僅表示議題歸屬，不代表因果或執行順序。", "",
              "| 議題 | 決議 | 待辦 |", "|---|---|---|"]
@@ -219,7 +219,8 @@ def topic_minutes_markdown(record: dict, view: dict | None = None, *,
         for label, field in [("討論摘要", "summary"), ("背景", "context"), ("重點", "key_points"),
                              ("影響／風險", "impact"), ("待釐清", "open_questions"), ("佐證時間", "evidence_timecodes")]:
             lines.append(f"- {label}：{_text(d.get(field))}")
-        lines.append("- " + _review_note(d))
+        if review_note := _review_note(d):
+            lines.append("- " + review_note)
         for note in d.get("visual_notes", []):
             if visual_notes_at is not None and note.get("frame_sha256"):
                 note_parts[len(lines)] = note

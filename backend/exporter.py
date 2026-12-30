@@ -118,7 +118,7 @@ def content_with_quality_review_note(meeting_record: dict) -> str:
         return content
     note = (
         f"> 逐字稿品質複核提示：{summary}。"
-        "請依原始錄音/錄影時間複核，必要時於系統重跑問題分段。"
+        "可依時間碼回聽原始影音，人工複核為選用。"
     )
     return _insert_after_frontmatter(content, note + "\n\n")
 
@@ -193,7 +193,7 @@ def _quality_review_rerunnable_summary(meeting_record: dict) -> str:
     segment_text = "、".join(labels[:5])
     if len(labels) > 5:
         segment_text += f" 等 {len(labels)} 段"
-    return f"{segment_text}：需複核或重跑問題分段"
+    return f"{segment_text}：此處有品質提示，可回聽原始影音"
 
 
 def _insert_after_frontmatter(markdown: str, insertion: str) -> str:

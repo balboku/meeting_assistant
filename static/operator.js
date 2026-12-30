@@ -50,9 +50,6 @@ const OperatorUI = (() => {
     const issues = [];
     if (health.classList.contains('warn')) issues.push(health.textContent);
     if (failed.classList.contains('warn')) issues.push('失敗 ' + failed.textContent);
-    const pending = byId('ops-confirmation-count')?.textContent;
-    if (pending === '!') issues.push('確認清單讀取失敗');
-    else if (Number(pending)) issues.push('待確認 ' + pending);
     byId('ops-attention').textContent = issues.join(' · ');
   }
   new MutationObserver(updateAttention).observe(byId('ops-dashboard'), {

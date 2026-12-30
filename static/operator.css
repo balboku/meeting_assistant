@@ -73,15 +73,15 @@ h1 { font-size: 26px; display: flex; align-items: center; gap: 12px; }
 #ops-attention:not(:empty) { margin-left: 6px; }
 .job-list, .job-event-list { overscroll-behavior: contain; }
 #ops-tools { padding-bottom: 14px; }
-#ops-dashboard {
+#ops-tools .ops-dashboard {
   display: grid; padding: 0 0 12px; margin-bottom: 12px;
   grid-template-columns: repeat(auto-fit,minmax(min(188px,100%),1fr)); gap: 6px;
 }
-#ops-dashboard .ops-tile {
+#ops-tools .ops-dashboard .ops-tile {
   border: none; background: var(--bg-card); border-radius: 6px; padding: 10px;
   flex-wrap: wrap; min-width: 0; justify-content: space-between; white-space: normal;
 }
-#ops-dashboard .actionable:hover { background: var(--bg-hover); }
+#ops-tools .ops-dashboard .actionable:hover { background: var(--bg-hover); }
 .ops-label { font-size: 13px; }
 #ops-backup-warning { margin-bottom: 12px; padding: 10px; border-left: 3px solid; }
 .content { display: block; overflow: visible; }
@@ -93,6 +93,9 @@ h1 { font-size: 26px; display: flex; align-items: center; gap: 12px; }
   display: grid; align-items: center; gap: 8px 20px; padding: 18px 22px;
   grid-template-columns: minmax(0,1fr) minmax(175px,19%) minmax(170px,24%) 12px;
   border: none; border-bottom: 1px solid var(--border); border-radius: 0;
+}
+@media (min-width: 861px) {
+  .card:not(:has(.card-check)) { grid-template-columns: minmax(0,1fr) minmax(190px,26%) 12px; }
 }
 .card:first-child { border-radius: 13px 13px 0 0; }
 .card:last-child { border-bottom: none; border-end-end-radius: 13px; border-end-start-radius: 13px; }
@@ -161,9 +164,10 @@ h1 { font-size: 26px; display: flex; align-items: center; gap: 12px; }
 .quality-summary { margin-bottom: 0; }
 .meeting-review-panel { margin: 8px auto; }
 .meeting-review-copy span:empty { display: none; }
-.playback, .quality-tools { font-size: 14px; max-width: 1280px; margin: 0 auto; }
+.optional-review > p { color: var(--text-mid); margin: 4px 0 12px; }
+.playback, .quality-tools, .optional-review { font-size: 14px; max-width: 1280px; margin: 0 auto; }
 .playback { padding-bottom: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
-:is(.playback, .quality-tools, .options) > summary { padding: 11px 0; }
+:is(.playback, .quality-tools, .optional-review, .quality-stats, .options) > summary { padding: 11px 0; }
 .playback .audio-evidence { margin: 0 0 10px; }
 .document-view { min-height: auto; }
 .detail-content .md-content { overflow-wrap: anywhere; }

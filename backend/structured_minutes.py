@@ -16,6 +16,16 @@ _DISCUSSION_HEADING_RE = re.compile(
 _BULLET_FIELD_RE = re.compile(r"^-\s*([^：:\n]+)[：:]\s*(.*)$")
 
 
+def minutes_item(raw: Any, field: str) -> dict[str, Any]:
+    """Keep meeting content, not legacy review requests or task progress."""
+    item = dict(raw) if isinstance(raw, dict) else {field: raw}
+    item.pop("confirmation_required", None)
+    if field == "task":
+        for key in ("status", "current_status", "current_update", "completed_at", "completed_by"):
+            item.pop(key, None)
+    return item
+
+
 def _section(markdown: str, start_terms: tuple[str, ...], end_terms: tuple[str, ...]) -> str:
     start_pattern = "|".join(re.escape(term) for term in start_terms)
     end_pattern = "|".join(re.escape(term) for term in end_terms)
@@ -133,9 +143,6 @@ def parse_standardized_minutes(markdown: str, *, source_path: Path | None = None
             "open_questions": [normalized_fields.get("待釐清", "未提及")],
             "evidence_timecodes": _timecodes(evidence_value),
         }
-        item["confirmation_required"] = (
-            [] if item["evidence_timecodes"] else ["evidence_timecodes"]
-        )
         if not item["summary"] or item["summary"] == "未提及":
             errors.append(f"{item['id']}: missing summary")
         discussions.append(item)
@@ -150,9 +157,6 @@ def parse_standardized_minutes(markdown: str, *, source_path: Path | None = None
             "status": cells[4].strip().lower(),
             "evidence_timecodes": _timecodes(cells[3]),
         }
-        item["confirmation_required"] = (
-            [] if item["evidence_timecodes"] else ["evidence_timecodes"]
-        )
         if not item["decision"]:
             errors.append(f"{item['id']}: missing decision")
         decisions.append(item)
@@ -172,13 +176,6 @@ def parse_standardized_minutes(markdown: str, *, source_path: Path | None = None
             "priority": _plain_cell(cells[6]) or "中",
             "source_timecodes": _timecodes(cells[3]),
         }
-        item["confirmation_required"] = [
-            field
-            for field, value in (("owner", owner), ("due", due))
-            if value in {"未提及", "待確認", "不確定", ""}
-        ]
-        if not item["source_timecodes"]:
-            item["confirmation_required"].append("source_timecodes")
         if not item["task"]:
             errors.append(f"{item['id']}: missing task")
         actions.append(item)

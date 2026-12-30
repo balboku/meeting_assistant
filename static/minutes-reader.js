@@ -4,7 +4,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const list = value => Array.isArray(value) ? value : [];
   const text = value => (Array.isArray(value) ? value.join('；') : String(value ?? '')).trim() || '未提及';
-  const reviewLabels = {generated:'尚未人工複核',needs_review:'待重新複核',reviewed:'已人工複核',approved:'已核准'};
+  const reviewLabels = {reviewed:'已人工複核',approved:'已核准'};
   const kinds = {D:'討論摘要',R:'決議',A:'待辦'};
   const modes = {topics:'議題式整合',map:'議題總覽圖',actions:'待辦總覽',original:'原文'};
 
@@ -21,21 +21,19 @@
     return String(code).split(':').reduce((total,n) => total*60+Number(n),0);
   }
   function risks(item) {
-    const result = [];
-    if (item.id.startsWith('R') && item.status !== 'confirmed') result.push('決議待確認');
-    if (list(item.review_ranges).length) result.push('來源需複核');
-    if (list(item.confirmation_required).length) result.push('欄位待確認');
-    if (item.id.startsWith('A') && ['未提及','待確認','不確定'].includes(text(item.owner))) result.push('負責人待確認');
-    if (item.id.startsWith('A') && ['未提及','待確認','不確定'].includes(text(item.due))) result.push('期限待確認');
-    if (item.id.startsWith('A') && /^(發言者|Speaker)\s*[A-Z\d]+$/i.test(text(item.owner))) result.push('負責人姓名待確認');
-    return result;
+    return list(item.review_ranges).length ? ['來源有品質提示'] : [];
   }
   function badges(item) {
     return risks(item).map(r => `<span class="mr-risk">${esc(r)}</span>`).join('');
   }
   function status(item) {
-    const source = item.id.startsWith('R') ? `決議：${item.status === 'confirmed' ? '原稿已確認' : item.status === 'pending' ? '待確認' : text(item.status)}；` : '';
-    return `<p class="mr-meta">${esc(source)}人工審查：${esc(reviewLabels[item.review_status] || '尚未人工複核')}</p>`;
+    const labels = [];
+    if (item.id.startsWith('R')) {
+      const state = item.status === 'confirmed' ? '原稿已確認' : item.status === 'pending' ? '尚未定案' : text(item.status);
+      labels.push('決議：' + state);
+    }
+    if (reviewLabels[item.review_status]) labels.push('人工審查：' + reviewLabels[item.review_status]);
+    return labels.length ? `<p class="mr-meta">${esc(labels.join('；'))}</p>` : '';
   }
   function evidence(item, meeting) {
     const codes = list(item.id.startsWith('A') ? item.source_timecodes : item.evidence_timecodes);
@@ -124,9 +122,9 @@
     const visualNotice = visualMessage ? `<p class="mr-meta">${visualMessage}</p>` : '';
     if (!view?.available) return `<div class="minutes-reader"><p class="mr-meta">${esc(view?.reason || '請閱讀原文；這份紀錄尚無可安全整合的議題資料。')}</p>${visualNotice}<div class="md-content">${options.markdown(originalMarkdown(meeting))}</div></div>`;
     return `<section class="minutes-reader" aria-label="會議紀錄閱讀器"><nav class="mr-modes" aria-label="會議閱讀方式">${Object.entries(modes).map(([key,label])=>`<button type="button" data-mr-mode="${key}" aria-pressed="${key==='topics'}">${label}</button>`).join('')}</nav>
-      <p class="mr-meta">${view.discussions.length} 個議題 · ${view.decisions.length} 項決議 · ${view.actions.length} 項待辦 · ${esc(reviewLabels[view.review_status] || '待人工確認')}</p>
+      <p class="mr-meta">${view.discussions.length} 個議題 · ${view.decisions.length} 項決議 · ${view.actions.length} 項待辦${reviewLabels[view.review_status] ? ' · ' + esc(reviewLabels[view.review_status]) : ''}</p>
       ${visualNotice}
-      <details class="mr-help"><summary>閱讀與確認說明</summary><p>各模式共用同一份資料。決議「原稿已確認」不等於人工核准；跨議題項目沿用相同編號，待辦總覽每個編號只列一次，不自動合併任務。背景、佐證與審查操作仍保留。</p><p>議題內容${view.source === 'structured_summary' ? '含結構化資料中的人工欄位確認' : '由原文規則式解析'}；「原文」可查看原始文件。切換閱讀模式不會修改或核准紀錄。</p></details>
+      <details class="mr-help"><summary>閱讀說明</summary><p>決議以會中說法為準，未定案的提案會另行標示。跨議題的待辦沿用相同編號，待辦總覽每個編號只列一次。負責人或期限未提及時不推測，也不追蹤執行結果。</p><p>「原文」可查看原始文件。切換閱讀模式不會修改或核准紀錄。</p></details>
       <div class="mr-prefix md-content">${options.markdown(view.prefix_markdown.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/,''))}</div>
       <div class="mr-body"></div><div class="mr-appendix md-content">${options.markdown(view.appendix_markdown)}</div>
       <aside id="minutes-item-detail" class="mr-drawer" aria-label="議題節點明細" hidden><div class="mr-drawer-head"><h3 tabindex="-1"></h3><button type="button" data-mr-close>關閉明細</button></div><div class="mr-drawer-body"></div></aside></section>`;

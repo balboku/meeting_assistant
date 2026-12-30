@@ -7943,7 +7943,8 @@ title: 會議記錄 - 可重跑分段
 
         self.assertIn("逐字稿品質複核提示", content)
         self.assertIn("第 1 段、第 3 段", content)
-        self.assertIn("需複核或重跑問題分段", content)
+        self.assertIn("此處有品質提示，可回聽原始影音", content)
+        self.assertIn("人工複核為選用", content)
         self.assertLess(content.index("逐字稿品質複核提示"), content.index("一、討論摘要"))
 
     def test_export_quality_note_does_not_duplicate_existing_problem_location(self):
@@ -8644,7 +8645,7 @@ console.log('summary_editor_quality_note_ok');
         self.assertIn("/jobs/${jobId}", html)
         self.assertIn("維運狀態", html)
         self.assertIn('id="ops-needs-review"', html)
-        self.assertIn('id="ops-needs-review-tile" title="顯示需複核會議" role="button" tabindex="0" aria-label="顯示需複核會議"', html)
+        self.assertIn('id="ops-needs-review-tile" title="顯示有品質提示的會議" role="button" tabindex="0" aria-label="顯示有品質提示的會議"', html)
         self.assertIn('id="ops-quality-summary-tile" title="顯示摘要警示會議" role="button" tabindex="0" aria-label="顯示摘要警示會議"', html)
         self.assertIn('id="ops-quality-recording-tile" title="顯示錄音警示會議" role="button" tabindex="0" aria-label="顯示錄音警示會議"', html)
         self.assertIn('id="ops-quality-transcript-tile" title="顯示逐字稿警示會議" role="button" tabindex="0" aria-label="顯示逐字稿警示會議"', html)
@@ -17688,7 +17689,7 @@ class FreeOptimizationRegressionTests(unittest.TestCase):
         self.assertIn("setElementBusy(listEl, true)", html)
         self.assertIn("setElementBusy(listEl, false)", html)
         self.assertIn("AbortController", html)
-        self.assertIn("找到 ${records.length} 筆${reviewOnly ? `需複核${filterSuffix}且相關` : '相關'}會議記錄", html)
+        self.assertIn("找到 ${records.length} 筆相關會議記錄${reviewOnly ? `（有品質提示${filterSuffix}）` : ''}", html)
         self.assertIn("function renderQualityReport", html)
         self.assertIn("function isReviewLocationWarning", html)
         self.assertIn("function mergeQualityReportWarnings", html)

@@ -143,7 +143,6 @@ from backend.auth import (
     permission_for_request,
     require_permission,
 )
-from backend.confirmation_api import router as confirmation_router
 from backend.recording_launcher import router as recording_launcher_router
 from backend.source_media_recovery import router as source_media_recovery_router
 from backend.training_api import router as training_router
@@ -367,7 +366,6 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
-app.include_router(confirmation_router)
 from backend.knowledge_api import router as knowledge_router
 app.include_router(knowledge_router)
 from backend.desktop_download import router as desktop_router
@@ -3935,7 +3933,7 @@ async def rerun_meeting_record(
         previous_minutes_reference(quality_report)
     )
     if previous_minutes_path and not previous_minutes_path.is_file():
-        raise HTTPException(status_code=409, detail="前次會議紀錄來源檔不存在，無法保留追蹤脈絡。")
+        raise HTTPException(status_code=409, detail="前次會議紀錄來源檔不存在，無法保留背景參考。")
 
     job_id = str(uuid.uuid4())
     try:

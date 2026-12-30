@@ -1,17 +1,12 @@
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from backend import database
-from backend.confirmation_queue import (
-    apply_structured_minutes_backfill,
-    list_confirmation_tasks,
-    update_confirmation_task,
-)
+from backend.structured_backfill import apply_structured_minutes_backfill
 from backend.structured_minutes import parse_standardized_minutes
 
 
@@ -56,9 +51,11 @@ class StructuredBackfillTests(unittest.TestCase):
         action = parsed["action_items"][0]
         self.assertEqual(action["related_decisions"], ["R1"])
         self.assertEqual(action["source_timecodes"], ["00:30"])
-        self.assertEqual(action["confirmation_required"], ["owner", "due"])
+        self.assertEqual((action["owner"], action["due"]), ("未提及", "未提及"))
+        for key in ("discussion_summary", "final_decisions", "action_items"):
+            self.assertNotIn("confirmation_required", parsed[key][0])
 
-    def test_apply_builds_confirmation_queue_and_resolution_updates_payload(self) -> None:
+    def test_backfill_retains_minutes_without_starting_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             output = root / "meeting.md"
@@ -81,70 +78,46 @@ class StructuredBackfillTests(unittest.TestCase):
                     [(meeting_id, parse_standardized_minutes(MINUTES))],
                     actor_email="admin@example.com",
                 )
-                tasks = list_confirmation_tasks(meeting_id=meeting_id)
-
                 self.assertEqual(result["applied_meetings"], 1)
                 self.assertEqual(result["items_created"], 3)
-                self.assertEqual(result["confirmation_tasks_created"], 2)
-                self.assertEqual(len(tasks), 2)
-                owner_task = next(
-                    task for task in tasks if task["field_name"] == "owner"
-                )
-                update_confirmation_task(
-                    int(owner_task["id"]),
-                    status="resolved",
-                    resolution_value="王小明",
-                    resolution_note="會後確認",
-                    actor_email="admin@example.com",
-                )
                 detail = database.get_meeting(meeting_id)
+                self.assertEqual(detail["review_status"], "generated")
+                self.assertTrue(all(i["review_status"] == "generated" for i in detail["structured_items"]))
+                self.assertEqual(detail["structured_summary"]["action_items"][0]["owner"], "未提及")
+                with database.get_db() as conn:
+                    self.assertEqual(conn.execute("SELECT * FROM meeting_confirmation_tasks").fetchall(), [])
+            self.assertEqual(output.read_text(encoding="utf-8"), MINUTES)
 
-            self.assertEqual(
-                detail["structured_summary"]["action_items"][0]["owner"],
-                "王小明",
-            )
-            item = next(
-                record
-                for record in detail["structured_items"]
-                if record["item_key"] == "A1"
-            )
-            self.assertEqual(item["payload"]["owner"], "王小明")
-            self.assertEqual(
-                list_confirmation_tasks.__module__,
-                "backend.confirmation_queue",
-            )
-
-    def test_new_generated_minutes_enqueue_missing_native_fields(self) -> None:
+    def test_new_minutes_neither_enqueue_nor_modify_historical_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
-            structured = {
-                "discussion_summary": [],
-                "final_decisions": [],
-                "action_items": [
-                    {
-                        "id": "A1",
-                        "task": "完成測試",
-                        "owner": "未提及",
-                        "due": "待確認",
-                        "source_timecodes": [],
-                    }
-                ],
-            }
             with mock.patch.object(database, "DB_PATH", root / "meetings.db"):
                 database.init_db()
-                meeting_id = database.save_meeting(
-                    title="native",
-                    date="2026/07/30",
-                    source_audio="source.webm",
-                    output_path=str(root / "meeting.md"),
-                    structured_summary=structured,
+                old_id = database.save_meeting(
+                    title="legacy", date="2026/07/30", source_audio="old.webm",
+                    output_path=str(root / "old.md"), structured_summary=parse_standardized_minutes(MINUTES),
                 )
-                tasks = list_confirmation_tasks(meeting_id=meeting_id)
-
-            self.assertEqual(
-                {task["field_name"] for task in tasks},
-                {"owner", "due", "source_timecodes"},
-            )
+                with database.get_db() as conn:
+                    conn.execute("""INSERT INTO meeting_confirmation_tasks
+                                    (meeting_id, meeting_item_id, field_name)
+                                    SELECT meeting_id, id, 'owner' FROM meeting_items
+                                    WHERE meeting_id=? AND item_key='A1'""", (old_id,))
+                    history = conn.execute("SELECT * FROM meeting_confirmation_tasks").fetchall()
+                    self.assertEqual(len(history), 1)
+                database.init_db()
+                structured = parse_standardized_minutes(MINUTES)
+                structured["action_items"][0].update(source_timecodes=[], confirmation_required=["owner"])
+                new_id = database.save_meeting(
+                    title="new", date="2026/07/31", source_audio="new.webm",
+                    output_path=str(root / "new.md"), structured_summary=structured,
+                )
+                detail = database.get_meeting(new_id)
+                self.assertEqual(detail["structured_summary"]["final_decisions"][0]["decision"], "採用方案")
+                action = next(i["payload"] for i in detail["structured_items"] if i["item_key"] == "A1")
+                self.assertEqual(action["task"], "完成測試")
+                self.assertNotIn("confirmation_required", action)
+                with database.get_db() as conn:
+                    self.assertEqual(conn.execute("SELECT * FROM meeting_confirmation_tasks").fetchall(), history)
 
 
 if __name__ == "__main__":

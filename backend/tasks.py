@@ -69,7 +69,8 @@ from backend.transcript_sections import (
     _replace_transcript_section, _canonical_transcript_text,
     _extract_post_transcript_sections, _extract_transcript_section_body,
 )
-from backend.previous_minutes import build_summary_verification_prompt, normalize_previous_minutes_payload, previous_minutes_contract_addendum, previous_minutes_markdown, previous_minutes_metadata, previous_minutes_prompt_section, read_previous_minutes_context
+from backend.previous_minutes import build_summary_verification_prompt, with_previous_minutes_source, previous_minutes_metadata, previous_minutes_prompt_section, read_previous_minutes_context
+from backend.structured_minutes import minutes_item
 from backend.recovery_policy import SEGMENT_RECOVERY_SPLIT_SECONDS, TRANSCRIPT_RECOVERY_MAX_DEPTH, next_recovery_chunk_seconds as _next_recovery_chunk_seconds, next_smaller_recovery_chunk_seconds as _next_smaller_recovery_chunk_seconds, recovery_subsegment_path, strictly_shrinking_export_bounds
 from backend.recovery_progress import RecoveryNoProgressError, RecoveryProgress
 from backend.transcription_budget import (
@@ -7744,7 +7745,7 @@ def _normalize_summary_payload(
     """Repair identifiers and evidence references locally without another model call."""
     discussions: list[Any] = []
     for index, raw in enumerate(_coerce_summary_items(payload.get("discussion_summary")), start=1):
-        item = dict(raw) if isinstance(raw, dict) else {"summary": raw}
+        item = minutes_item(raw, "summary")
         item["id"] = f"D{index}"
         timecodes = item.get("evidence_timecodes") or item.get("timecodes") or item.get("source_timecodes")
         item["evidence_timecodes"] = _validated_summary_timecodes(timecodes, transcript)
@@ -7753,7 +7754,7 @@ def _normalize_summary_payload(
 
     decisions: list[Any] = []
     for index, raw in enumerate(_coerce_summary_items(payload.get("final_decisions")), start=1):
-        item = dict(raw) if isinstance(raw, dict) else {"decision": raw}
+        item = minutes_item(raw, "decision")
         item["id"] = f"R{index}"
         refs = item.get("related_discussions") or item.get("discussion_ids") or item.get("related_discussion")
         item["related_discussions"] = _validated_summary_refs(refs, "D", discussion_ids)
@@ -7765,7 +7766,7 @@ def _normalize_summary_payload(
 
     actions: list[Any] = []
     for index, raw in enumerate(_coerce_summary_items(payload.get("action_items")), start=1):
-        item = dict(raw) if isinstance(raw, dict) else {"task": raw}
+        item = minutes_item(raw, "task")
         item["id"] = f"A{index}"
         discussion_refs = item.get("related_discussions") or item.get("discussion_ids") or item.get("related_discussion")
         decision_refs = item.get("related_decisions") or item.get("decision_ids") or item.get("related_decision")
@@ -7795,8 +7796,8 @@ def _normalize_summary_payload(
         "final_decisions": decisions,
         "action_items": actions,
     }
-    normalized.update(normalize_previous_minutes_payload(
-        payload, transcript, previous_minutes_context, _validated_summary_timecodes))
+    if previous_minutes_context:
+        normalized["previous_minutes"] = previous_minutes_metadata(previous_minutes_context)
     return normalized
 
 
@@ -7806,9 +7807,6 @@ def _summary_json_to_markdown(payload: dict[str, Any]) -> str:
     action_items = _coerce_summary_items(payload.get("action_items"))
 
     lines: list[str] = ["## 一、討論摘要 (Discussion Summary)", ""]
-    previous_section = previous_minutes_markdown(payload)
-    if previous_section:
-        lines.insert(0, previous_section)
     if discussion_items:
         for index, item in enumerate(discussion_items, start=1):
             discussion_id = _summary_item_id(item, "D", index)
@@ -7914,7 +7912,7 @@ def _summary_json_to_markdown(payload: dict[str, Any]) -> str:
     else:
         lines.append("| A1 | 未提及 | 未提及 | 未提及 | 未提及 | 未提及 | 中 |")
 
-    return _normalize_domain_terms("\n".join(lines).strip())
+    return with_previous_minutes_source(_normalize_domain_terms("\n".join(lines).strip()), payload.get("previous_minutes"))
 
 
 def _summary_response_to_markdown(
@@ -7965,7 +7963,7 @@ def _build_summary_prompt(
 
 {previous_minutes_section}
 
-以下是本次完整會議逐字稿（已分段）。本次決議、狀態與進度只能根據這份逐字稿判定：
+以下是本次完整會議逐字稿（已分段）。本次討論、決議及待辦只能根據這份逐字稿記錄，不追蹤執行結果：
 
 {full_transcript}
 
@@ -8030,7 +8028,7 @@ Schema:
     {
       "id": "R1",
       "related_discussions": ["D1"],
-      "decision": "已確認的決議；若只是討論中請寫成待確認",
+      "decision": "會議當下的決議；若只是討論中請標為尚未定案（pending），不推測執行結果",
       "basis": "逐字稿依據",
       "status": "confirmed|pending",
       "evidence_timecodes": ["00:00"]
@@ -8064,7 +8062,7 @@ Rules:
 - If only month/day is spoken, use the actual meeting year above. Preserve relative wording in due_source; do not calculate it yourself.
 - `[聽不清]` and `[台語音訊不清晰]` mark source words that were not verified. Never infer, expand, or turn those words into a decision, owner, due date, number, or action item. When an important topic relies on one of these markers, keep it pending and identify it as requiring original-media review.
 - Do not use **bold** markers in JSON values.
-""".strip() + previous_minutes_contract_addendum(previous_minutes_context)
+""".strip()
 
 
 @checkpointed
@@ -10802,7 +10800,7 @@ def process_audio_task(
             job_id=job_id,
             fallback_model=repair_fallback_model,
         ))
-        meeting_content = previous_minutes_markdown(structured_summary or {}) + meeting_content if previous_minutes_context and "Previous Meeting Follow-up" not in meeting_content else meeting_content
+        meeting_content = with_previous_minutes_source(meeting_content, previous_minutes_context)
         if meeting_content != generated_meeting_content:
             # A repair can rewrite D/R/A. Avoid persisting JSON that no longer
             # exactly represents the delivered Markdown.

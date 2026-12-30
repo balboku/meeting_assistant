@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="/static/minutes-reader.css" />
   <script src="/static/vendor/marked.min.js"></script>
   <script src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/confirmation-queue.js"></script>
   <script defer src="/static/recording-quality.js"></script>
   <script defer src="/static/training-recording.js"></script>
   <script src="/static/recording-recovery.js"></script>
@@ -1719,9 +1718,9 @@
       </button>
     </div>
     <div id="review-options" hidden>
-      <label class="review-filter" title="只顯示有品質警示、低分或標示需複核的會議">
+      <label class="review-filter" title="篩選有品質提示的會議，不影響閱讀或下載">
         <input id="needs-review-filter" type="checkbox" />
-        <span>只看需複核</span>
+        <span>只看有品質提示的會議</span>
       </label>
       <select id="quality-type-filter" class="quality-type-filter" aria-label="依品質警示類型篩選">
         <option value="all">全部警示類型</option>
@@ -1781,36 +1780,6 @@
       <div class="ops-label">失敗任務</div>
       <div class="ops-value" id="ops-failed-jobs">–</div>
     </div>
-    <div class="ops-tile actionable" id="ops-needs-review-tile" title="顯示需複核會議" role="button" tabindex="0" aria-label="顯示需複核會議"
-         onclick="showQualityTypeMeetings('all')"
-         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('all'); }">
-      <div class="ops-label">需複核</div>
-      <div class="ops-value" id="ops-needs-review">–</div>
-    </div>
-    <div class="ops-tile actionable" id="ops-quality-summary-tile" title="顯示摘要警示會議" role="button" tabindex="0" aria-label="顯示摘要警示會議"
-         onclick="showQualityTypeMeetings('summary')"
-         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('summary'); }">
-      <div class="ops-label">摘要警示</div>
-      <div class="ops-value" id="ops-quality-summary">–</div>
-    </div>
-    <div class="ops-tile actionable" id="ops-quality-recording-tile" title="顯示錄音警示會議" role="button" tabindex="0" aria-label="顯示錄音警示會議"
-         onclick="showQualityTypeMeetings('recording')"
-         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('recording'); }">
-      <div class="ops-label">錄音警示</div>
-      <div class="ops-value" id="ops-quality-recording">–</div>
-    </div>
-    <div class="ops-tile actionable" id="ops-quality-transcript-tile" title="顯示逐字稿警示會議" role="button" tabindex="0" aria-label="顯示逐字稿警示會議"
-         onclick="showQualityTypeMeetings('transcript')"
-         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('transcript'); }">
-      <div class="ops-label">逐字稿警示</div>
-      <div class="ops-value" id="ops-quality-transcript">–</div>
-    </div>
-    <div class="ops-tile actionable" id="ops-quality-rerunnable-tile" title="顯示可重跑問題分段的會議" role="button" tabindex="0" aria-label="顯示可重跑問題分段的會議"
-         onclick="showQualityTypeMeetings('rerunnable')"
-         onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('rerunnable'); }">
-      <div class="ops-label">可重跑</div>
-      <div class="ops-value" id="ops-quality-rerunnable">–</div>
-    </div>
     <div class="ops-tile actionable" id="ops-source-storage-tile" title="原始錄音/錄影保留容量" role="button" tabindex="0" aria-label="開啟原始檔清單"
          onclick="openSourceStorageInventory()"
          onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSourceStorageInventory(); }">
@@ -1823,10 +1792,44 @@
       <div class="ops-value" id="ops-average-seconds">–</div>
     </div>
   </section>
-
+  <details class="quality-stats">
+    <summary>品質統計與檢查（選用）</summary>
+    <div class="ops-dashboard">
+      <div class="ops-tile actionable" id="ops-needs-review-tile" title="顯示有品質提示的會議" role="button" tabindex="0" aria-label="顯示有品質提示的會議"
+           onclick="showQualityTypeMeetings('all')"
+           onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('all'); }">
+        <div class="ops-label">有品質提示</div>
+        <div class="ops-value" id="ops-needs-review">–</div>
+      </div>
+      <div class="ops-tile actionable" id="ops-quality-summary-tile" title="顯示摘要警示會議" role="button" tabindex="0" aria-label="顯示摘要警示會議"
+           onclick="showQualityTypeMeetings('summary')"
+           onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('summary'); }">
+        <div class="ops-label">摘要警示</div>
+        <div class="ops-value" id="ops-quality-summary">–</div>
+      </div>
+      <div class="ops-tile actionable" id="ops-quality-recording-tile" title="顯示錄音警示會議" role="button" tabindex="0" aria-label="顯示錄音警示會議"
+           onclick="showQualityTypeMeetings('recording')"
+           onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('recording'); }">
+        <div class="ops-label">錄音警示</div>
+        <div class="ops-value" id="ops-quality-recording">–</div>
+      </div>
+      <div class="ops-tile actionable" id="ops-quality-transcript-tile" title="顯示逐字稿警示會議" role="button" tabindex="0" aria-label="顯示逐字稿警示會議"
+           onclick="showQualityTypeMeetings('transcript')"
+           onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('transcript'); }">
+        <div class="ops-label">逐字稿警示</div>
+        <div class="ops-value" id="ops-quality-transcript">–</div>
+      </div>
+      <div class="ops-tile actionable" id="ops-quality-rerunnable-tile" title="顯示可重跑問題分段的會議" role="button" tabindex="0" aria-label="顯示可重跑問題分段的會議"
+           onclick="showQualityTypeMeetings('rerunnable')"
+           onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showQualityTypeMeetings('rerunnable'); }">
+        <div class="ops-label">可重跑</div>
+        <div class="ops-value" id="ops-quality-rerunnable">–</div>
+      </div>
+    </div>
     <button id="quality-recheck-all-button" type="button" class="btn-secondary" aria-busy="false"
             title="以既有逐字稿與全部保留原始媒體檢核品質，不呼叫 AI"
             onclick="recheckAllMeetingTranscriptQuality()">⌁ 全部檢核</button>
+  </details>
   </div>
   <p id="ops-backup-warning" role="status" hidden>備份警示：備份未通過驗證。會議功能可繼續使用，請通知管理員。</p>
 
@@ -1882,7 +1885,7 @@
       <div class="form-group">
         <label class="form-label" for="previous-minutes-input">前次會議紀錄 Word (選填)</label>
         <input type="file" id="previous-minutes-input" class="form-input" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="previous-minutes-hint previous-minutes-status" />
-        <span id="previous-minutes-hint">僅支援含可讀文字的 .docx，預設上限 20 MiB；本次狀態仍以本次逐字稿為準。</span>
+        <span id="previous-minutes-hint">僅支援含可讀文字的 .docx，預設上限 20 MiB；只供背景參考，不追蹤前次待辦。</span>
       </div>
       </details>
       <div id="previous-minutes-status" role="status" aria-live="polite"></div>
@@ -3339,7 +3342,7 @@ function renderCardQuality(record, qualityType = 'all') {
   const reviewStatus = String(record?.review_status || 'generated').trim().toLowerCase();
   const reviewLabels = {
     generated: 'AI 產出',
-    needs_review: '待人工複核',
+    needs_review: '此版本尚未複核',
     reviewed: '已人工複核',
     approved: '已核准',
   };
@@ -3666,10 +3669,10 @@ async function loadMeetings(query = '') {
     const total = data.total ?? fetchedRecords.length;
     const filterSuffix = qualityTypeLabelText ? `，${qualityTypeLabelText}` : '';
     const statusPrefix = query
-      ? `找到 ${records.length} 筆${reviewOnly ? `需複核${filterSuffix}且相關` : '相關'}會議記錄`
+      ? `找到 ${records.length} 筆相關會議記錄${reviewOnly ? `（有品質提示${filterSuffix}）` : ''}`
       : qualityTypeLabelText
-      ? `共 ${total} 筆需複核會議記錄，顯示 ${records.length} 筆${qualityTypeLabelText}`
-      : `共 ${total} 筆${reviewOnly ? '需複核' : ''}會議記錄`;
+      ? `共 ${total} 筆有品質提示的會議記錄，顯示 ${records.length} 筆${qualityTypeLabelText}`
+      : `共 ${total} 筆${reviewOnly ? '有品質提示的' : ''}會議記錄`;
 
     document.getElementById('total-count').textContent = qualityTypeLabelText ? records.length : total;
     statusEl.textContent = !query && !reviewOnly && records.length < total
@@ -3681,8 +3684,8 @@ async function loadMeetings(query = '') {
       const safeQuery = escapeHtml(query);
       const emptyText = reviewOnly
         ? (query
-          ? `找不到包含「${safeQuery}」且符合${qualityTypeLabelText || '需複核'}的會議記錄`
-          : `目前沒有${qualityTypeLabelText || '需複核'}的會議記錄`)
+          ? `找不到包含「${safeQuery}」且符合${qualityTypeLabelText || '有品質提示'}的會議記錄`
+          : `目前沒有${qualityTypeLabelText || '有品質提示'}的會議記錄`)
         : (query ? `找不到包含「${safeQuery}」的會議記錄` : '還沒有會議紀錄。請按「開始錄製」或「上傳影音」。');
       listEl.innerHTML = `
         <div class="empty-state">
@@ -3690,7 +3693,7 @@ async function loadMeetings(query = '') {
           ${query || reviewOnly ? '<button class="btn-secondary" onclick="OperatorUI.clearFilters()">顯示全部會議</button>' : ''}
         </div>`;
       statusEl.textContent = reviewOnly
-        ? (query ? `找不到包含「${query}」且符合${qualityTypeLabelText || '需複核'}的會議記錄` : `目前沒有${qualityTypeLabelText || '需複核'}的會議記錄`)
+        ? (query ? `找不到包含「${query}」且符合${qualityTypeLabelText || '有品質提示'}的會議記錄` : `目前沒有${qualityTypeLabelText || '有品質提示'}的會議記錄`)
         : (query ? `找不到包含「${query}」的會議記錄` : '目前沒有會議記錄');
       return;
     }
@@ -3709,7 +3712,7 @@ async function loadMeetings(query = '') {
           ${renderCardSourceMedia(r)}
           ${renderSourceDuplicateChip(r, duplicateCounts)}
         </div>
-        <div class="card-check">${renderCardQuality(r, qualityType)}</div>
+        ${reviewOnly ? `<div class="card-check">${renderCardQuality(r, qualityType)}</div>` : ''}
         <span class="row-arrow" aria-hidden="true">›</span>
       </div>
     `).join('');
@@ -3961,7 +3964,7 @@ async function recheckAllMeetingTranscriptQuality() {
     const data = await res.json();
     await Promise.all([loadJobs(), loadMetrics()]);
     if (statusEl) statusEl.textContent = `已建立完整品質檢核任務：${data.job_id}`;
-    alert(`已建立完整品質檢核任務：${data.job_id}\n可在「任務狀態」查看進度；完成後會更新需複核會議與可重跑分段。`);
+    alert(`已建立完整品質檢核任務：${data.job_id}\n可在「查看任務」追蹤檢核進度；完成後會更新品質提示與可重跑分段。`);
   } catch (err) {
     if (statusEl) statusEl.textContent = `建立品質檢核任務失敗：${err.message}`;
     alert(`建立品質檢核任務失敗：${err.message}`);
@@ -4827,9 +4830,10 @@ function renderQualityReport(meeting) {
     ? `模型：${String(semanticReview?.model || '未記錄')}；${String(semanticReview?.reviewed_at || '')}`
     : '';
   return `<div class="quality-strip">
+    <details class="quality-tools"><summary>錄音與逐字稿品質${reviewSegments || warnings ? ' · 有提示' : ''}</summary>
     ${reviewSegments}
     ${warnings}
-    <details class="quality-tools"><summary>品質檢查與分段明細 · ${scoreText} ${escapeHtml(report.label || '')}</summary>
+    <div class="quality-summary">${scoreText} ${escapeHtml(report.label || '')}</div>
     <div class="quality-summary">
       <span class="meta-chip">${escapeHtml((report.speaker_labels || []).length)} 個發言者標籤</span>
       <span class="meta-chip">${escapeHtml(report.timestamp_count || 0)} 個時間戳</span>
@@ -5697,27 +5701,28 @@ function setDetailBusy(busy) {
 function meetingReviewStatusLabel(status = '') {
   return {
     generated: 'AI 產出，尚未複核',
-    needs_review: '內容有變更，待重新複核',
+    needs_review: '此版本尚未複核',
     reviewed: '已人工複核',
     approved: '已核准',
   }[String(status || '').toLowerCase()] || status || 'AI 產出，尚未複核';
 }
 
-function meetingHasApprovalBlockers(meeting) {
+function meetingApprovalNotice(meeting) {
   const report = meeting?.quality_report || {};
-  if ((report.blocking_segment_indices || []).length) return true;
-  if ((report.segments || []).some(segment =>
+  const reasons = [];
+  if ((report.blocking_segment_indices || []).length || (report.segments || []).some(segment =>
     Boolean(segment?.delivery_blocking) || String(segment?.status || '') === 'failed'
-  )) return true;
-  return (meeting?.structured_items || []).some(item =>
+  )) reasons.push('部分分段有品質問題');
+  if ((meeting?.structured_items || []).some(item =>
     !['reviewed', 'approved'].includes(String(item?.review_status || 'generated'))
-  );
+  )) reasons.push('尚未完成逐項複核');
+  return reasons.length ? `${reasons.join('、')}，暫時無法核准。仍可閱讀及下載。` : '';
 }
 
 function renderMeetingReviewPanel(meeting) {
   const meetingId = Number(meeting?.id) || 0;
   const status = String(meeting?.review_status || 'generated').toLowerCase();
-  const blockers = meetingHasApprovalBlockers(meeting);
+  const blockers = meetingApprovalNotice(meeting);
   const badgeClass = ['approved', 'reviewed'].includes(status) ? status : '';
   const reviewerText = meeting?.reviewed_by
     ? `；${escapeHtml(meeting.reviewed_by)} · ${escapeHtml(formatDate(meeting.reviewed_at))}`
@@ -5737,7 +5742,7 @@ function renderMeetingReviewPanel(meeting) {
   if (status === 'reviewed') {
     actions.push(
       `<button class="meeting-review-action approve" ${blockers ? 'disabled' : ''} ` +
-      `title="${blockers ? '仍有阻擋交付的品質問題，請先重跑或修正' : '核准目前 Markdown 內容並記錄 SHA-256'}" ` +
+      `title="${blockers || '核准目前 Markdown 內容並記錄 SHA-256'}" ` +
       `onclick="updateMeetingReview(${meetingId}, 'approved')">核准記錄</button>`
     );
   }
@@ -5749,7 +5754,7 @@ function renderMeetingReviewPanel(meeting) {
   return `<section class="meeting-review-panel" aria-label="會議人工審查狀態">
     <div class="meeting-review-copy">
       <strong><span class="meeting-review-badge ${badgeClass}">${escapeHtml(meetingReviewStatusLabel(status))}</span>AI 產出不等於正式核准</strong>
-      <span>${blockers && status === 'reviewed' ? '請先處理品質警示，再核准紀錄。' : ''}${reviewerText}${noteText}${hashText}</span>
+      <span>${status === 'reviewed' ? blockers : ''}${reviewerText}${noteText}${hashText}</span>
     </div>
     <div class="meeting-review-actions">${actions.join('')}</div>
   </section>`;
@@ -5937,8 +5942,12 @@ async function openDetail(id) {
           <div class="meta-chip"><span class="icon">⏰</span>${formatDate(r.created_at)}</div>
         </div>
       </div>
-      ${renderMeetingReviewPanel(r)}
-      ${(r.structured_items || []).length ? `<details class="minutes-item-review"><summary>D/R/A 逐項審查（${r.structured_items.length} 項）</summary>${renderStructuredReviewPanel(r)}</details>` : ''}
+      <details class="optional-review">
+        <summary>人工複核（選用）</summary>
+        <p>不需複核即可閱讀及下載會議紀錄。複核只用來標記內容是否經過核對。</p>
+        ${renderMeetingReviewPanel(r)}
+        ${(r.structured_items || []).length ? `<details class="minutes-item-review"><summary>逐項複核討論、決議與待辦（${r.structured_items.length} 項）</summary>${renderStructuredReviewPanel(r)}</details>` : ''}
+      </details>
       ${renderQualityReport(r)}
       <details class="playback" ${sourceMediaAvailable(r) ? '' : 'open'}><summary>${sourceMediaAvailable(r) ? '播放或下載原始影音' : '找不到原始影音，請補回原始檔'}</summary>${renderAudioEvidence(r)}</details>
       <div class="document-view">

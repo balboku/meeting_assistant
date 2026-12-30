@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend import database  # noqa: E402
-from backend.confirmation_queue import apply_structured_minutes_backfill  # noqa: E402
+from backend.structured_backfill import apply_structured_minutes_backfill  # noqa: E402
 from backend.maintenance import backup_database, verify_database_backup  # noqa: E402
 from backend.structured_minutes import parse_standardized_minutes  # noqa: E402
 
@@ -49,11 +49,6 @@ def build_report() -> tuple[dict[str, object], list[tuple[int, dict[str, object]
         }
         entry["counts"] = counts
         entry["errors"] = list(result["parse_errors"])
-        entry["confirmation_tasks"] = sum(
-            len(item.get("confirmation_required") or [])
-            for field in ("discussion_summary", "final_decisions", "action_items")
-            for item in result[field]
-        )
         meetings.append(entry)
         if not entry["errors"] and not entry["existing_structured_summary"]:
             parsed.append((meeting_id, result))
@@ -71,9 +66,6 @@ def build_report() -> tuple[dict[str, object], list[tuple[int, dict[str, object]
             bool(entry["existing_structured_summary"]) for entry in meetings
         ),
         "totals": totals,
-        "confirmation_tasks": sum(
-            int(entry.get("confirmation_tasks") or 0) for entry in meetings
-        ),
         "meetings": meetings,
     }
     return report, parsed

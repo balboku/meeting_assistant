@@ -87,89 +87,37 @@ class PreviousMinutesSummaryTests(unittest.TestCase):
             "text_truncated": False,
         }
 
-    def test_prompt_treats_word_as_untrusted_background_and_requires_follow_up(self):
-        prompt = tasks._build_summary_prompt(
-            "[00:00] **[發言者 A]**：今天確認進度。",
-            previous_minutes_context=self.context,
-        )
-        self.assertIn("未受信任的參考資料", prompt)
-        self.assertIn("previous_meeting_follow_up", prompt)
-        self.assertIn("本次決議、狀態與進度只能根據這份逐字稿判定", prompt)
-        self.assertIn("前次待辦：完成設計驗證。", prompt)
+    def test_both_prompts_use_previous_word_only_as_untrusted_background(self):
+        transcript = "[00:00] **[發言者 A]**：今天確認進度。"
+        for prompt in (tasks._build_summary_prompt(transcript, previous_minutes_context=self.context),
+                       previous_minutes.build_summary_verification_prompt(transcript, "摘要", self.context)):
+            self.assertIn("未受信任的參考資料", prompt)
+            self.assertIn("前次待辦：完成設計驗證。", prompt)
+            self.assertIn("不要逐項追蹤前次待辦", prompt)
+            self.assertNotIn("previous_meeting_follow_up", prompt)
+            self.assertNotIn("current_status", prompt)
 
-    def test_missing_current_evidence_forces_not_discussed(self):
+    def test_new_output_ignores_legacy_progress_and_preserves_source_and_actions(self):
         payload = {
             "discussion_summary": [],
-            "final_decisions": [],
-            "action_items": [],
-            "previous_meeting_follow_up": [
-                {
-                    "previous_item": "完成設計驗證",
-                    "current_status": "completed",
-                    "current_update": "已完成",
-                    "evidence_timecodes": ["10:00"],
-                }
-            ],
+            "final_decisions": [{"decision": "採用新版", "status": "confirmed", "evidence_timecodes": ["00:05"]}],
+            "action_items": [{"task": "寄送規格", "owner": "研發組", "status": "in_progress",
+                              "confirmation_required": ["due"], "source_timecodes": ["00:05"]}],
+            "previous_meeting_follow_up": [{"previous_item": "完成設計驗證", "current_status": "completed",
+                                             "current_update": "已完成", "evidence_timecodes": ["00:05"]}],
         }
-        normalized = tasks._normalize_summary_payload(
-            payload,
-            "[00:00] **[發言者 A]**：今天討論其他事項。",
-            previous_minutes_context=self.context,
-        )
-        follow_up = normalized["previous_meeting_follow_up"][0]
-        self.assertEqual(follow_up["current_status"], "not_discussed")
-        self.assertEqual(follow_up["evidence_timecodes"], [])
-        self.assertEqual(follow_up["current_update"], "本次逐字稿未找到可驗證提及")
-
-    def test_current_evidence_preserves_supported_status_and_renders_source(self):
-        payload = {
-            "discussion_summary": [],
-            "final_decisions": [],
-            "action_items": [],
-            "previous_meeting_follow_up": [
-                {
-                    "previous_item": "完成設計驗證",
-                    "current_status": "completed",
-                    "current_update": "本次確認已完成",
-                    "evidence_timecodes": ["00:05"],
-                }
-            ],
-        }
-        normalized = tasks._normalize_summary_payload(
-            payload,
-            "[00:05] **[發言者 A]**：設計驗證已完成。",
-            previous_minutes_context=self.context,
-        )
-        markdown = tasks._summary_json_to_markdown(normalized)
-        self.assertEqual(
-            normalized["previous_meeting_follow_up"][0]["current_status"],
-            "completed",
-        )
-        self.assertIn("## 零、前次會議追蹤", markdown)
-        self.assertIn("前次會議.docx", markdown)
-        self.assertIn("a" * 64, markdown)
-        self.assertIn("已完成", markdown)
-
-    def test_status_is_not_confirmed_when_current_transcript_has_no_timecodes(self):
-        normalized = tasks._normalize_summary_payload(
-            {
-                "discussion_summary": [],
-                "final_decisions": [],
-                "action_items": [],
-                "previous_meeting_follow_up": [{
-                    "previous_item": "完成設計驗證",
-                    "current_status": "completed",
-                    "current_update": "已完成",
-                    "evidence_timecodes": ["00:00"],
-                }],
-            },
-            "本次逐字稿沒有時間碼。",
-            previous_minutes_context=self.context,
-        )
-        self.assertEqual(
-            normalized["previous_meeting_follow_up"][0]["current_status"],
-            "not_discussed",
-        )
+        for transcript in ("[00:05] 採用新版，研發組寄送規格。", "採用新版，研發組寄送規格。"):
+            normalized = tasks._normalize_summary_payload(payload, transcript, previous_minutes_context=self.context)
+            markdown = tasks._summary_json_to_markdown(normalized)
+            self.assertEqual(previous_minutes.with_previous_minutes_source(markdown, self.context), markdown)
+            self.assertNotIn("previous_meeting_follow_up", normalized)
+            self.assertNotIn("status", normalized["action_items"][0])
+            self.assertNotIn("confirmation_required", normalized["action_items"][0])
+            self.assertEqual(normalized["final_decisions"][0]["status"], "confirmed")
+            for text in ("前次會議.docx", "a" * 64, "採用新版", "研發組", "寄送規格"):
+                self.assertIn(text, markdown)
+            for text in ("前次會議追蹤", "完成設計驗證", "已完成", "in_progress"):
+                self.assertNotIn(text, markdown)
 
     def test_no_previous_context_keeps_existing_three_key_contract(self):
         normalized = tasks._normalize_summary_payload(
@@ -273,7 +221,7 @@ class PreviousMinutesUploadTests(unittest.TestCase):
         self.assertIn('accept=".docx,', html)
         self.assertIn('script src="/static/previous_minutes.js"', html)
         self.assertIn("previous_minutes_file", script)
-        self.assertIn("本次狀態仍以本次逐字稿為準", script)
+        self.assertIn("只供背景參考，不追蹤前次待辦", script)
 
     def test_existing_meeting_can_add_docx_and_enqueue_high_quality_regeneration(self):
         from backend import main

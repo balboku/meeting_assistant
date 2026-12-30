@@ -22,7 +22,7 @@ COURSE = dict(id=1, title="合成課程", status="open", version=1, processing_m
               completed_parts=0, part_count=1, parts=[PART], notes_current=False, notes_markdown="")
 FIXTURES = {
     "/config": {}, "/health": {"status": "ok"}, "/metrics": {},
-    "/jobs": {"total": 0, "jobs": []}, "/meetings/confirmation-tasks": {"total": 0, "tasks": []},
+    "/jobs": {"total": 0, "jobs": []},
     "/meetings": {"total": 1, "records": [dict(id=1, title="合成會議", date="2026/12/01",
                   summary="測試", review_status="generated", quality_report={}, source_audio="sample.wav")]},
     "/knowledge/capabilities": CAPS, "/knowledge/vocabulary": {"items": []},
