@@ -9,7 +9,7 @@
     return Number(runtimeConfig.previous_minutes_max_bytes) || 20 * 1024 * 1024;
   }
 
-  function render(message = '未選擇前次會議紀錄。', isError = false) {
+  function render(message = '', isError = false) {
     if (!status) return;
     status.textContent = message;
     status.style.color = isError ? 'var(--red)' : '';

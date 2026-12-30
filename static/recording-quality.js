@@ -45,7 +45,7 @@ window.MeetingQuality = (() => {
       retry.textContent = '重新確認處理方式';
       retry.addEventListener('click', configurePolicy);
       group.append(label, select, note, retry);
-      anchor.after(group);
+      (anchor.closest('.options') || anchor).before(group);
       fields.push({select, note, retry, recording: id === 'rec-processing-mode'});
     }
   }
