@@ -10,15 +10,21 @@ from __future__ import annotations
 
 import json
 import logging
+import stat
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
 from backend.database import delete_terminal_jobs_completed_before, get_db
+from backend.recovery_policy import is_recovery_subsegment_name
 
 logger = logging.getLogger("MeetingAssistant.Cleanup")
 SOURCE_AUDIO_TEMP_PREFIXES = ("_seg_", "_sub__", "_gap_", "_speech_focus_")
+
+
+def is_source_audio_temp_segment_name(name: str) -> bool:
+    return name.startswith(SOURCE_AUDIO_TEMP_PREFIXES) or is_recovery_subsegment_name(name)
 
 
 def _resolved_paths(paths: Iterable[Path]) -> set[Path]:
@@ -68,14 +74,14 @@ def cleanup_stale_temp_files(
     return deleted
 
 
-def _active_audio_paths_from_jobs() -> set[Path]:
+def active_audio_paths_from_jobs() -> set[Path]:
+    """A cancellation request does not mean the worker has released its source."""
     active: set[Path] = set()
     with get_db() as conn:
         rows = conn.execute(
             """SELECT payload_json
                  FROM jobs
                 WHERE status IN ('pending', 'processing')
-                  AND cancel_requested=0
                   AND payload_json IS NOT NULL"""
         ).fetchall()
 
@@ -98,7 +104,7 @@ def cleanup_stale_temp_files_for_jobs(
     """Clean temp files while preserving audio files needed by active queue jobs."""
     return cleanup_stale_temp_files(
         temp_dir=temp_dir,
-        active_paths=_active_audio_paths_from_jobs(),
+        active_paths=active_audio_paths_from_jobs(),
         max_age_seconds=max_age_seconds,
     )
 
@@ -111,10 +117,8 @@ def cleanup_stale_source_audio_temp_segments(
 ) -> list[Path]:
     """Delete leaked transcription split files from the retained source folder.
 
-    Retained source media names are generated from job ids or user filenames.
-    Files beginning with ``_seg_``, ``_sub__``, ``_gap_`` or ``_speech_focus_`` are
-    temporary transcription artifacts and should not remain mixed with
-    original recordings after a job exits.
+    Use the same generated-segment rules as storage inventory. Never follow a
+    link or unlink an alias of a retained recording.
     """
     if not source_audio_dir.exists():
         return []
@@ -124,14 +128,14 @@ def cleanup_stale_source_audio_temp_segments(
     deleted: list[Path] = []
 
     for path in source_audio_dir.iterdir():
-        if not path.is_file() or not path.name.startswith(SOURCE_AUDIO_TEMP_PREFIXES):
+        if not is_source_audio_temp_segment_name(path.name):
             continue
         try:
-            resolved = path.resolve()
-            if resolved in protected:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.resolve() in protected:
                 continue
 
-            age_seconds = cutoff_now - path.stat().st_mtime
+            age_seconds = cutoff_now - info.st_mtime
             if age_seconds < max_age_seconds:
                 continue
 

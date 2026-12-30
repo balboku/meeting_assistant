@@ -148,7 +148,8 @@ from backend.source_media_recovery import router as source_media_recovery_router
 from backend.training_api import router as training_router
 from backend import training_store
 from backend.cleanup import (
-    SOURCE_AUDIO_TEMP_PREFIXES,
+    active_audio_paths_from_jobs,
+    is_source_audio_temp_segment_name,
     cleanup_stale_source_audio_temp_segments,
     cleanup_stale_temp_files_for_jobs,
     cleanup_terminal_jobs,
@@ -313,6 +314,7 @@ startup_maintenance = StartupMaintenance()
 def _prepare_startup_maintenance():
     cleanup_stale_temp_files_for_jobs(TEMP_DIR)
     retained = {row["source_audio"] for row in list_meeting_source_audio_refs()} | set(training_store.source_references())
+    retained.update(path.name for path in active_audio_paths_from_jobs())
     cleanup_stale_source_audio_temp_segments(
         SOURCE_AUDIO_DIR, active_paths=(SOURCE_AUDIO_DIR / Path(name).name for name in retained),
     )
@@ -1050,7 +1052,7 @@ def _storage_source_media_type(entry: Path, linked_ref: Optional[dict] = None) -
 
 
 def _is_source_media_temp_segment_name(filename: str) -> bool:
-    return Path(str(filename or "")).name.startswith(SOURCE_AUDIO_TEMP_PREFIXES)
+    return is_source_audio_temp_segment_name(Path(str(filename or "")).name)
 
 
 def _source_media_file_by_name(filename: str) -> Path:
