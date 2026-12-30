@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Mapping
 from backend.backup_policy import local_snapshot_keep
+from backend.retained_media_backup import original_files, restore_retained, snapshot_retained, validate_retained
 from backend.snapshot_media import (
     SnapshotArchive, copy_verified_replica, file_digest, materialize_media,
     replicate_media, safe_member, shared_objects, shared_signature,
@@ -251,7 +252,7 @@ def record_state_fingerprint(
         conn.close()
 
 
-def directory_inventory_fingerprint(root: Path | None) -> str | None:
+def directory_inventory_fingerprint(root: Path | None, *, media_only: bool = False) -> str | None:
     """Hash relative names, sizes, and mtimes without rereading large media."""
     if root is None:
         return None
@@ -259,10 +260,8 @@ def directory_inventory_fingerprint(root: Path | None) -> str | None:
     digest = hashlib.sha256()
     if not directory.is_dir():
         return digest.hexdigest()
-    for path in sorted(
-        (candidate for candidate in directory.rglob("*") if candidate.is_file()),
-        key=lambda candidate: candidate.relative_to(directory).as_posix(),
-    ):
+    paths = original_files(directory) if media_only else (p for p in directory.rglob("*") if p.is_file())
+    for path in sorted(paths, key=lambda candidate: candidate.relative_to(directory).as_posix()):
         try:
             stat = path.stat()
         except OSError:
@@ -293,7 +292,7 @@ def current_backup_state(
             immutable=False,
         ),
         "source_media_inventory_sha256": directory_inventory_fingerprint(
-            source_media_dir
+            source_media_dir, media_only=True
         ),
         "previous_minutes_inventory_sha256": directory_inventory_fingerprint(
             previous_minutes_dir
@@ -379,6 +378,7 @@ def create_record_snapshot(
     missing: list[dict[str, object]] = []
     archived_source_media: dict[str, str] = {}
     archived_previous_minutes: dict[str, str] = {}
+    original_inventory = directory_inventory_fingerprint(source_media_dir, media_only=True)
 
     conn = sqlite3.connect(str(backup_path))
     conn.row_factory = sqlite3.Row
@@ -576,19 +576,21 @@ def create_record_snapshot(
                 })
 
         training_parts = snapshot_training_parts(backup_path, archive, source_media_dir, entries, missing, archived_source_media)
+        retained = snapshot_retained(source_media_dir, archive, entries, archived_source_media)
+        if directory_inventory_fingerprint(source_media_dir, media_only=True) != original_inventory:
+            raise ValueError("原始影音目錄於備份期間改變，未發布快照")
         manifest = {
             "format_version": 3 if shared_media else 2,
             "shared_media": archive.media_objects,
             "created_at": (now or datetime.now()).isoformat(timespec="seconds"),
             "database_verification": verification,
             "record_state_sha256": record_state_fingerprint(backup_path),
-            "source_media_inventory_sha256": directory_inventory_fingerprint(
-                source_media_dir
-            ),
+            "source_media_inventory_sha256": original_inventory,
             "previous_minutes_inventory_sha256": directory_inventory_fingerprint(
                 previous_minutes_dir
             ),
-            "source_media_policy": "已連結會議的原始媒體以 SHA-256 內容定址去重納入快照。",
+            "source_media_policy": "會議、課程及來源目錄保留的未關聯原始影音，以 SHA-256 去重納入快照。",
+            "retained_sources": retained,
             "previous_minutes_policy": "已連結會議的前次 DOCX 以記錄的 SHA-256 驗證後納入快照。",
             "meetings": meeting_manifest,
             "training_parts": training_parts,
@@ -638,6 +640,7 @@ def verify_record_snapshot(snapshot_path: Path) -> dict[str, object]:
             for name in archive_names:
                 safe_member(name)
             external = shared_objects(path, manifest)
+            retained = validate_retained(manifest)
             if set(external) & archive_names:
                 raise ValueError("快照包含重複影音路徑")
             if "database/meetings.db" not in archive_names:
@@ -698,6 +701,7 @@ def verify_record_snapshot(snapshot_path: Path) -> dict[str, object]:
         ),
         "entries": len(manifest.get("entries") or []),
         "missing": missing_count,
+        "retained_sources": len(retained) if "retained_sources" in manifest else None,
         "source_media": sum(
             1
             for entry in manifest.get("entries") or []
@@ -936,6 +940,7 @@ def restore_record_snapshot(snapshot_path: Path, target_dir: Path) -> dict[str, 
             )
 
         restored_files += restore_training_parts(conn, manifest, target, runtime_output, runtime_source_media)
+        restored_files += restore_retained(manifest, target, runtime_source_media)
         integrity = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
         foreign_key_violations = conn.execute(
             "PRAGMA foreign_key_check"
@@ -1077,6 +1082,8 @@ def latest_record_snapshot_health(
     complete = bool(verification.get("recoverability_complete"))
     state_current = bool(
         current_state is not None
+        and (current_state.get("source_media_inventory_sha256") is None
+             or verification.get("retained_sources") is not None)
         and verification.get("record_state_sha256")
         == current_state.get("record_state_sha256")
         and verification.get("source_media_inventory_sha256")

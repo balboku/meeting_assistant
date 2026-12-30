@@ -17,14 +17,9 @@ from pathlib import Path
 from typing import Iterable
 
 from backend.database import delete_terminal_jobs_completed_before, get_db
-from backend.recovery_policy import is_recovery_subsegment_name
+from backend.source_audio import is_source_audio_temp_segment_name
 
 logger = logging.getLogger("MeetingAssistant.Cleanup")
-SOURCE_AUDIO_TEMP_PREFIXES = ("_seg_", "_sub__", "_gap_", "_speech_focus_")
-
-
-def is_source_audio_temp_segment_name(name: str) -> bool:
-    return name.startswith(SOURCE_AUDIO_TEMP_PREFIXES) or is_recovery_subsegment_name(name)
 
 
 def _resolved_paths(paths: Iterable[Path]) -> set[Path]:
