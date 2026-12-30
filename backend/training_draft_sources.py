@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import uuid
 
+from backend.path_safety import is_direct_path
 from backend.training_gap_review import SAMPLE_RATE, ReviewedPart, review_file
 from backend.transcription_windows import Window, _union
 
@@ -29,7 +30,7 @@ class DraftReadBudget:
     remaining: int = 8 * 1024 * 1024
 
     def read(self, path: Path, digest: str | None = None) -> dict:
-        if path.resolve() != path or self.remaining <= 0:
+        if self.remaining <= 0 or not is_direct_path(path):
             raise ValueError("Unsafe or over-budget draft source")
         limit = min(_MAX_FILE_BYTES, self.remaining)
         with path.open("rb") as stream:
@@ -79,7 +80,7 @@ def record_verified_slice(root, job_id, part_id, source_sha, index, context, che
             return
         root = root.absolute()
         checkpoint = checkpoint.absolute()
-        if root.resolve() != root or checkpoint.parent != root or checkpoint.resolve() != checkpoint:
+        if checkpoint.parent != root or not is_direct_path(checkpoint):
             return
         with checkpoint.open("rb") as stream:
             raw = stream.read(_MAX_FILE_BYTES + 1)

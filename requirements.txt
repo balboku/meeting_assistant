@@ -33,8 +33,9 @@ audioop-lts>=0.2.2; python_version >= "3.13"
 pydub>=0.25.1
 
 # Security floor (transitive through Google auth)
-pyasn1>=0.6.4
+pyasn1>=0.6.5
 cryptography>=50.0.0
 # Security floors for HTTP transport and async worker dependencies.
+certifi>=2026.10.18
 anyio>=4.14.2
 urllib3>=2.8.0

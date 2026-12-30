@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.maintenance import verify_record_snapshot
+from backend.path_safety import is_direct_path
 from backend.snapshot_media import file_digest, object_path, safe_member, shared_objects
 
 
@@ -99,7 +100,7 @@ def store_member(archive: zipfile.ZipFile, entry: dict, snapshot: Path) -> None:
 
 def convert_snapshot(source: Path, destination: Path) -> dict:
     source, destination = Path(source).absolute(), Path(destination).absolute()
-    if source.resolve() != source or destination.resolve() != destination:
+    if not is_direct_path(source) or not is_direct_path(destination):
         raise ValueError("Linked snapshot paths refused")
     if destination.exists():
         raise FileExistsError("Destination exists; NOT overwritten")
