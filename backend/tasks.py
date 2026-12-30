@@ -6512,6 +6512,11 @@ def _transcribe_segment_with_recovery(
                 )
             raise quality_error
 
+    # Register the whole batch before cancellation or a failed child can exit the loop.
+    if temp_segment_paths is not None:
+        for sub_path, _, _ in subsegments:
+            if sub_path != seg_path and sub_path not in temp_segment_paths:
+                temp_segment_paths.append(sub_path)
     if len(subsegments) <= 1:
         if direct_recovery:
             return _transcribe_segment_with_recovery(
@@ -6544,12 +6549,6 @@ def _transcribe_segment_with_recovery(
     recovery_child_audio_cache: dict[str, Any] = {}
     for sub_index, (sub_path, start_seconds, end_seconds) in enumerate(subsegments):
         _raise_if_cancelled(job_id)
-        if (
-            temp_segment_paths is not None
-            and sub_path != seg_path
-            and sub_path not in temp_segment_paths
-        ):
-            temp_segment_paths.append(sub_path)
 
         update_job_status(
             job_id,
