@@ -55,10 +55,25 @@ def _run(command, *, deadline, check_cancelled, log, env=None):
         process.wait(timeout=10)
 
 
-def run_speech(operation, path, *, models, check_cancelled=lambda: None):
+def run_speech(operation, path, *, models, check_cancelled=lambda: None,
+               timeout=None, audio_filter=None, audio_start_seconds=0, audio_duration_seconds=None):
     if operation not in {"diarize", "transcribe"}:
         raise ValueError("Unsupported local speech operation")
-    deadline = time.monotonic() + timeout_seconds(operation)
+    limit = timeout_seconds(operation)
+    if timeout is not None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Invalid speech timeout")
+        limit = min(limit, timeout)
+    if not math.isfinite(audio_start_seconds) or audio_start_seconds < 0:
+        raise ValueError("Invalid speech start")
+    if audio_duration_seconds is not None and (
+        not math.isfinite(audio_duration_seconds) or audio_duration_seconds <= 0
+    ):
+        raise ValueError("Invalid speech duration")
+    crop = ["-ss", str(audio_start_seconds)] if audio_start_seconds else []
+    if audio_duration_seconds is not None:
+        crop += ["-t", str(audio_duration_seconds)]
+    deadline = time.monotonic() + limit
     with tempfile.TemporaryDirectory(prefix="meeting-speech-") as folder:
         root = Path(folder)
         audio, result = root / "audio.wav", root / "result.json"
@@ -66,7 +81,7 @@ def run_speech(operation, path, *, models, check_cancelled=lambda: None):
             # Decode in a separately supervised process. The inference child
             # never spawns ffmpeg, so timeout/cancel cannot leave an orphan tree.
             _run([os.getenv("FFMPEG_BINARY", "ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error",
-                  "-i", str(Path(path).resolve()), "-vn", "-ac", "1", "-ar", "16000",
+                  "-i", str(Path(path).resolve()), *crop, "-vn", *(["-af", audio_filter] if audio_filter else []), "-ac", "1", "-ar", "16000",
                   "-c:a", "pcm_s16le", str(audio)], deadline=deadline, check_cancelled=check_cancelled, log=log)
             env = dict(os.environ, PYTHONUTF8="1", MEETING_ALLOW_CLOUD="0")
             _run([sys.executable, "-X", "utf8", str(Path(__file__).with_name("speech_worker.py")),

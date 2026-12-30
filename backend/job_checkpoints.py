@@ -11,6 +11,7 @@ from pathlib import Path
 from backend.model_availability import is_quota_error, quota_wait_until
 from backend.training_context import ACTIVE_TRAINING
 from backend.training_draft_sources import record_verified_slice
+from backend.partial_delivery import segment_confirmed
 
 ACTIVE_CHECKPOINTS = ContextVar("meeting_job_checkpoints", default=None)
 
@@ -100,12 +101,14 @@ def load_verified_segment(index, context):
     try:
         value = _read_checkpoint(scope.path("verified_segment", {"index": index, "context": context}))
         text = value["transcript"]
-        return text if isinstance(text, str) and text.strip() else None
+        return text if isinstance(text, str) and text.strip() and segment_confirmed(index, text) else None
     except (OSError, ValueError, TypeError, KeyError):
         return None
 
 
 def save_verified_segment(index, context, transcript, responding_models):
+    if not segment_confirmed(index, transcript):
+        return
     scope = ACTIVE_CHECKPOINTS.get()
     if scope:
         path = scope.path("verified_segment", {"index": index, "context": context})

@@ -1,6 +1,10 @@
 """Stop transcription recovery when repeated local attempts add no usable words."""
 
 from dataclasses import dataclass
+import logging
+from pathlib import Path
+
+from backend.recovery_audio_evidence import no_speech_detected
 
 
 NO_PROGRESS_ERROR_MARKER = "TRANSCRIPTION_RECOVERY_NO_PROGRESS"
@@ -18,7 +22,16 @@ class RecoveryProgress:
     def resolved(self) -> None:
         self.consecutive_unresolved = 0
 
-    def unresolved(self, *, segment_index: int, start_seconds: int, end_seconds: int) -> None:
+    def unresolved(self, *, segment_index: int, start_seconds: int, end_seconds: int,
+                   audio_path: Path | None = None) -> None:
+        if audio_path is not None and no_speech_detected(
+            audio_path, duration_seconds=end_seconds - start_seconds,
+        ):
+            logging.getLogger("MeetingAssistant.RecoveryProgress").info(
+                "第 %s 段 %s-%s 秒未偵測持續人聲，保留聽不清標記；不累計為語音補救失敗",
+                segment_index + 1, start_seconds, end_seconds,
+            )
+            return
         self.consecutive_unresolved += 1
         if self.consecutive_unresolved >= MAX_CONSECUTIVE_UNRESOLVED_WINDOWS:
             raise RecoveryNoProgressError(

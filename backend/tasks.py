@@ -48,6 +48,8 @@ from backend.exporter import content_with_quality_review_note
 from backend.training_store import finish_transcript as finish_training_transcript
 from backend.training_context import ACTIVE_TRAINING
 from backend.audio_preparation import needs_initial_speech_focus
+from backend.acoustic_activity import detect_speech_activity as _detect_speech_activity
+from backend.partial_delivery import quality_error, reviewable_meeting, reviewable_segment, attach_unconfirmed_appendix, enrich_review_report, reviewed_cache_load, reviewed_cache_store, reviewable_cache_validation, source_cleanup_allowed, reviewable_repair
 from backend.generation_config import for_model as _generation_config_for_model
 from backend.model_availability import ModelsQuotaWaiting, generate_with_pool, is_quota_error, wait_for_quota_error
 from backend.model_routing import candidates as _model_candidates, cache_candidates as _fallback_cache_candidates, quota_store as _model_quota_store, estimate_input_tokens
@@ -2875,11 +2877,11 @@ def _speech_backed_timestamp_gap_quality_ranges(
         gap_duration_ms = len(gap_audio)
         if gap_duration_ms <= 0:
             continue
-        active_ranges = silence.detect_nonsilent(
+        active_ranges = _detect_speech_activity(
             gap_audio,
             min_silence_len=500,
             silence_thresh=silence_threshold,
-            seek_step=100,
+            seek_step=100, audio_path=audio_path, offset_ms=relative_start_ms,
         )
         active_ms = sum(max(0, end - start) for start, end in active_ranges)
         active_ratio = active_ms / max(1, gap_duration_ms)
@@ -2974,11 +2976,11 @@ def _speech_backed_transcript_density_quality_issues(
     duration_ms = len(segment_audio)
     if duration_ms <= 0:
         return []
-    active_ranges = silence.detect_nonsilent(
+    active_ranges = _detect_speech_activity(
         segment_audio,
         min_silence_len=500,
         silence_thresh=silence_threshold,
-        seek_step=100,
+        seek_step=100, audio_path=audio_path, offset_ms=start_ms,
     )
     active_ms = sum(max(0, end - start) for start, end in active_ranges)
     active_seconds = active_ms / 1000
@@ -3132,11 +3134,11 @@ def _speech_backed_transcript_local_density_quality_ranges(
             expected_start_seconds + max(0, start) / 1000,
             expected_start_seconds + min(duration_ms, end) / 1000,
         )
-        for start, end in silence.detect_nonsilent(
+        for start, end in _detect_speech_activity(
             segment_audio,
             min_silence_len=500,
             silence_thresh=silence_threshold,
-            seek_step=100,
+            seek_step=100, audio_path=audio_path, offset_ms=start_ms,
         )
         if end > start
     ]
@@ -3855,11 +3857,7 @@ def _raise_if_segment_transcript_incomplete(
         is_last_segment=is_last_segment,
         audio_path=audio_path,
     )
-    if issues:
-        raise RuntimeError(
-            f"第 {segment_index + 1}/{total_segments} 段轉錄不完整："
-            + "；".join(issues)
-        )
+    if issues: raise quality_error(transcript, issues, segment_index, total_segments)
 
 
 def _has_audio_backed_transcript_quality_issue(issues: Any) -> bool:
@@ -4414,6 +4412,7 @@ def _segment_cache_matches(
     return True
 
 
+@reviewable_cache_validation
 def _segment_cache_quality_issues(
     transcript: str,
     *,
@@ -4458,6 +4457,7 @@ def _quarantine_segment_cache_file(output_dir: Path, cache_file: Path) -> Option
     return destination
 
 
+@reviewed_cache_load
 def _load_segment_transcript_cache(
     output_dir: Path,
     job_id: str,
@@ -4511,6 +4511,7 @@ def _load_segment_transcript_cache(
     return None
 
 
+@reviewed_cache_store
 def _save_segment_transcript_cache(
     output_dir: Path,
     job_id: str,
@@ -6138,6 +6139,7 @@ def _split_audio_to_subsegments(audio_path: Path, chunk_seconds: int) -> list[tu
     return subsegments
 
 
+@reviewable_segment
 def _transcribe_segment_with_recovery(
     client,
     seg_path: Path,
@@ -6179,6 +6181,7 @@ def _transcribe_segment_with_recovery(
         recovery_progress.unresolved(
             segment_index=seg_index, start_seconds=offset_seconds,
             end_seconds=offset_seconds + duration_seconds,
+            audio_path=seg_path,
         )
         return transcript
     if _audio_has_insufficient_transcription_evidence(seg_path):
@@ -6218,6 +6221,7 @@ def _transcribe_segment_with_recovery(
                     recovery_progress.unresolved(
                         segment_index=seg_index, start_seconds=offset_seconds,
                         end_seconds=offset_seconds + duration_seconds,
+                        audio_path=seg_path,
                     )
                 else:
                     recovery_progress.resolved()
@@ -6235,6 +6239,7 @@ def _transcribe_segment_with_recovery(
                 recovery_progress.unresolved(
                     segment_index=seg_index, start_seconds=offset_seconds,
                     end_seconds=offset_seconds + duration_seconds,
+                    audio_path=seg_path,
                 )
                 return f"[{_format_mmss(offset_seconds)}] **[發言者不明]**：[聽不清]"
             critical_full_recovery = _requires_critical_segment_rerun_escalation(
@@ -6388,12 +6393,14 @@ def _transcribe_segment_with_recovery(
                 recovery_progress.unresolved(
                     segment_index=seg_index, start_seconds=offset_seconds,
                     end_seconds=offset_seconds + duration_seconds,
+                    audio_path=seg_path,
                 )
             return transcript
         if any(marker in str(quality_error) for marker in (TRANSCRIPT_SPEECH_DENSITY_ISSUE_MARKER, TRANSCRIPT_SPEECH_EXCESS_DENSITY_ISSUE_MARKER)):
             recovery_progress.unresolved(
                 segment_index=seg_index, start_seconds=offset_seconds,
                 end_seconds=offset_seconds + duration_seconds,
+                audio_path=seg_path,
             )
             return f"[{_format_mmss(offset_seconds)}] **[發言者不明]**：[聽不清]"
         raise quality_error
@@ -7100,11 +7107,11 @@ def _merge_transcript_gap_repairs(
     body_blocks = [blocks[timestamp] for timestamp in sorted(blocks)]
     return "\n\n".join([*prefix, *body_blocks]).strip()
 
-
+@reviewable_repair
 def _repair_existing_segment_timestamp_gaps(
     client,
     segment_path: Path,
-    existing_transcript: str,
+    existing_transcript: Optional[str],
     *,
     gap_ranges: list[dict[str, Any]],
     segment_index: int,
@@ -7131,6 +7138,8 @@ def _repair_existing_segment_timestamp_gaps(
     ``gap_ranges`` retains its legacy name because callers and tests already use
     it. Each range may now also describe a timestamp-bounded repetition fault.
     """
+    if not (existing_transcript or "").strip():
+        return None, []
     coalesced_ranges = _coalesce_transcript_repair_ranges(gap_ranges)
     if not coalesced_ranges:
         return None, []
@@ -8163,6 +8172,7 @@ def _append_transcript_chinese_translation(
     )
 
 
+@enrich_review_report
 def _build_quality_report(
     audio_report: dict[str, Any],
     segment_report: list[dict[str, Any]],
@@ -8937,6 +8947,7 @@ def review_saved_meeting_transcript_semantics(
 
 
 @processing_context
+@reviewable_meeting
 def process_audio_task(
     job_id: str,
     audio_path: Path,
@@ -10879,7 +10890,7 @@ quality_label: {quality_report['label']}
 ---
 
 """
-        full_content = frontmatter + meeting_content
+        full_content = frontmatter + attach_unconfirmed_appendix(meeting_content)
         full_content = content_with_quality_review_note({
             "title": title,
             "date": meeting_date_str,
@@ -10982,7 +10993,7 @@ quality_label: {quality_report['label']}
 
         # 視呼叫端需求清理本地原始媒體檔；後端預設保留。
         try:
-            if cleanup_source_audio and audio_path.exists():
+            if cleanup_source_audio and source_cleanup_allowed() and audio_path.exists():
                 audio_path.unlink()
                 logger.info(f"[{job_id}] 🗑️  已清除本地原始媒體檔：{audio_path.name}")
         except Exception as e:

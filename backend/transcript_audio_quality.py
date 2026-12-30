@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any, Optional
+from backend.acoustic_activity import detect_speech_activity
 
 
 logger = logging.getLogger("MeetingAssistant.TranscriptAudioQuality")
@@ -79,11 +80,13 @@ def transcript_is_uncertainty_only(transcript: str) -> bool:
 def uncertainty_dominated_summary_payload(transcript: str) -> Optional[dict[str, Any]]:
     """Return an evidence-safe summary when most timestamped turns are unknown."""
     bodies = [match.group("body").strip() for match in _TIMED_TURN_PATTERN.finditer(transcript or "")]
-    if len(bodies) < 10:
+    if not bodies:
         return None
     uncertain = [body for body in bodies if any(marker in body for marker in _UNCERTAINTY_MARKERS)]
     verified = [body for body in bodies if body not in uncertain]
     verified_characters = sum(_spoken_character_count(body) for body in verified)
+    if len(bodies) < 10 and verified_characters > 0:
+        return None
     if len(uncertain) / len(bodies) < 0.75 or len(verified) > 20 or verified_characters > 600:
         return None
     return {
@@ -210,11 +213,11 @@ def speech_backed_transcript_excess_density_quality_issues(
     if end_ms <= start_ms:
         return []
 
-    active_ranges = silence.detect_nonsilent(
+    active_ranges = detect_speech_activity(
         audio[start_ms:end_ms],
         min_silence_len=500,
         silence_thresh=silence_threshold,
-        seek_step=100,
+        seek_step=100, audio_path=audio_path, offset_ms=start_ms,
     )
     active_seconds = sum(max(0, end - start) for start, end in active_ranges) / 1000
     spoken_characters = _spoken_character_count(transcript)
