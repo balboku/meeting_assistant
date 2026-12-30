@@ -8917,7 +8917,7 @@ console.log('summary_editor_quality_note_ok');
         self.assertIn('id="upload-limit-hint"', html)
         self.assertIn('id="drop-zone" role="button" tabindex="0"', html)
         self.assertIn('aria-label="搜尋會議標題、內容或品質警示"', html)
-        self.assertIn('placeholder="搜尋會議標題、內容或品質警示..."', html)
+        self.assertIn('placeholder="搜尋會議標題或內容"', html)
         self.assertIn('class="form-label" for="custom-title"', html)
         self.assertIn('aria-label="選擇要上傳的音訊或影片檔案"', html)
         self.assertIn('aria-describedby="file-name-display upload-limit-hint"', html)
@@ -9087,7 +9087,7 @@ console.log('summary_editor_quality_note_ok');
         self.assertIn("setDetailStatus(`無法載入會議詳情：${err.message}`)", html)
         self.assertIn("setDetailStatus('已清空會議詳情')", html)
         self.assertIn("detailContent.innerHTML", html)
-        self.assertIn("detailContentElement().innerHTML", html)
+        self.assertIn("OperatorUI.closeReader()", html)
         self.assertIn("reading-mode", html)
         self.assertIn("document-view", html)
         self.assertIn("@media (max-width: 1100px)", html)
@@ -18744,7 +18744,7 @@ if (!sandbox.result.includes('title="逐字稿警示：第 1 段 09:59-10:00、�
   console.error(sandbox.result);
   process.exit(13);
 }}
-const reasonMatch = sandbox.result.match(/<div class="card-review-reason"[^>]*>([^<]+)<\\/div>/);
+const reasonMatch = sandbox.result.match(/<span class="card-review-reason"[^>]*>([^<]+)<\\/span>/);
 const visibleReason = reasonMatch ? reasonMatch[1] : '';
 if (!visibleReason.includes('需複核：第 1 段 09:59-10:00、第 2 段 10:00-10:02：疑似連續重複轉錄（09:59-10:02）')) {{
   console.error(sandbox.result);

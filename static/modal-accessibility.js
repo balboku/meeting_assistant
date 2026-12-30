@@ -1,5 +1,5 @@
 // Shared dialog keyboard navigation and focus restoration.
-const MODAL_FOCUS_SELECTOR = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+const MODAL_FOCUS_SELECTOR = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 let modalReturnFocusTarget = null;
 
 function syncModalScrollLock() {

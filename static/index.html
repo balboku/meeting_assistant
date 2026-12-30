@@ -43,52 +43,8 @@
       color: var(--text);
     }
 
-    /* ── Layout ── */
-    .app { display: flex; flex-direction: column; height: 100vh; }
-
-    /* ── Header ── */
-    header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 16px 32px;
-      background: var(--bg-card);
-      border-bottom: 1px solid var(--border);
-      position: sticky; top: 0; z-index: 100;
-      backdrop-filter: blur(8px);
-    }
-    .header-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-    .brand-logo {
-      width: 46px; height: 46px; object-fit: contain;
-      flex-shrink: 0; display: block;
-    }
-    .logo { font-size: 22px; font-weight: 700; color: var(--blue);
-            letter-spacing: 0; line-height: 1.2; }
-    .logo span { color: var(--text-dim); font-weight: 400; font-size: 14px; }
-    .badge {
-      background: var(--blue-dim); color: var(--blue);
-      font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 99px;
-    }
-    .stats { display: flex; gap: 20px; }
-    .stat { text-align: right; }
-    .stat-num { font-size: 20px; font-weight: 700; color: var(--blue); line-height: 1; }
-    .stat-label { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
-
-    /* ── Search Bar ── */
-    .search-bar {
-      padding: 20px 32px;
-      background: var(--bg);
-      border-bottom: 1px solid var(--border);
-    }
-    .search-controls {
-      display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
-      max-width: 900px;
-    }
-    .search-wrap {
-      position: relative; flex: 1 1 420px; min-width: min(100%, 280px);
-    }
-    .search-status {
-      min-height: 18px; margin-top: 6px; padding-left: 4px;
-      color: var(--text-dim); font-size: 12px;
-    }
+    /* 操作首頁與導覽樣式集中於 operator.css */
+    .search-status { color: var(--text-mid); font-size: 13px; }
     .search-icon {
       position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
       color: var(--text-dim); font-size: 18px; pointer-events: none;
@@ -396,35 +352,6 @@
       line-height: 1.4; flex: 1; min-width: 0;
       overflow-wrap: break-word;
       word-break: keep-all;
-    }
-    .card-header-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex: 0 0 auto;
-    }
-    .card-id {
-      font-size: 11px; color: var(--text-dim);
-      background: var(--bg-card2); padding: 2px 8px; border-radius: 4px;
-      white-space: nowrap; flex-shrink: 0;
-    }
-    .card-delete-button {
-      background: transparent;
-      border: 0;
-      color: var(--text-mid);
-      cursor: pointer;
-      font: inherit;
-      font-size: 16px;
-      line-height: 1;
-      opacity: 0.55;
-      padding: 3px;
-      transition: color 0.15s, opacity 0.15s;
-    }
-    .card-delete-button:hover,
-    .card-delete-button:focus-visible {
-      color: var(--red);
-      opacity: 1;
-      outline: none;
     }
     .card-meta {
       display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
@@ -1432,6 +1359,7 @@
         flex-direction: column;
       }
       .audio-evidence-label {
+        flex-basis: auto;
         white-space: normal;
       }
       .source-media-actions {
@@ -1752,44 +1680,45 @@
     ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
   </style>
   <link rel="stylesheet" href="/static/responsive-layout.css" />
+  <link rel="stylesheet" href="/static/operator.css" />
 </head>
 <body>
 <div class="app">
-
-  <!-- Header -->
   <header>
     <div class="header-left">
       <img class="brand-logo" src="/static/favicon.png" alt="MAXIMA" />
-      <div class="logo">AI 會議助理 <span>· 歷史記錄</span></div>
-      <div class="badge">Powered by Gemini</div>
+      <div class="logo">AI 會議助理</div>
+      <nav aria-label="其他功能">
+        <a href="/static/knowledge.html">會議知識庫</a>
+        <a href="/static/training.html">教育訓練</a>
+      </nav>
     </div>
     <div class="stats">
-      <a class="btn-primary" href="/static/knowledge.html">會議知識庫</a>
-      <a class="btn-primary" href="/static/training.html">教育訓練</a>
-      <div class="stat">
-        <div class="stat-num" id="total-count">–</div>
-        <div class="stat-label">會議記錄</div>
-      </div>
       <button class="btn-record" id="btn-open-record" onclick="openRecordModal()">
-        <span style="font-size:16px;">🔴</span> 開始錄製
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v4m-4 0h8"/></svg>開始錄製
       </button>
-      <button class="btn-primary" id="btn-open-upload" onclick="openUploadModal()">
-        <span style="font-size:16px;">⬆️</span> 上傳音訊/影片
+      <button class="btn-secondary" id="btn-open-upload" onclick="openUploadModal()">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>上傳影音
       </button>
     </div>
   </header>
 
-  <!-- Search -->
+  <main class="workspace">
   <div class="search-bar">
+    <h1>會議紀錄 <span id="total-count">–</span></h1>
     <div class="search-controls">
       <div class="search-wrap">
-        <span class="search-icon">🔍</span>
-        <input id="search-input" type="text"
+        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="search-input" type="search"
                aria-label="搜尋會議標題、內容或品質警示"
-               placeholder="搜尋會議標題、內容或品質警示..."
+               placeholder="搜尋會議標題或內容"
                autocomplete="off" />
-        <div id="search-status" class="search-status" aria-live="polite"></div>
       </div>
+      <button type="button" class="btn-secondary" id="filter-toggle" aria-expanded="false" aria-controls="review-options">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>篩選
+      </button>
+    </div>
+    <div id="review-options" hidden>
       <label class="review-filter" title="只顯示有品質警示、低分或標示需複核的會議">
         <input id="needs-review-filter" type="checkbox" />
         <span>只看需複核</span>
@@ -1802,27 +1731,25 @@
         <option value="rerunnable">可重跑分段</option>
         <option value="other">其他品質警示</option>
       </select>
-      <button id="quality-recheck-all-button" type="button" class="btn-secondary"
-              aria-busy="false"
-              title="以既有逐字稿與全部保留原始媒體檢核品質，不呼叫 AI"
-              onclick="recheckAllMeetingTranscriptQuality()">⌁ 全部檢核</button>
+      <button type="button" class="btn-secondary" onclick="OperatorUI.clearFilters()">清除篩選</button>
     </div>
+    <div id="search-status" class="search-status" aria-live="polite"></div>
   </div>
-
   <!-- Job Dashboard -->
   <section class="job-dashboard" id="job-dashboard">
     <div class="job-dashboard-header">
       <div class="job-dashboard-heading">
-        <div class="job-dashboard-title">任務狀態</div>
+        <div class="job-dashboard-title">任務進度</div>
         <div class="job-dashboard-summary" id="job-dashboard-summary" aria-live="polite">載入中...</div>
       </div>
       <div class="job-dashboard-controls">
-        <button class="btn-secondary job-refresh" onclick="loadJobs(); loadMetrics()">更新</button>
         <button class="btn-secondary job-refresh"
                 id="job-dashboard-toggle"
                 aria-expanded="false"
                 aria-controls="job-dashboard-details"
-                onclick="toggleJobDashboard()">展開</button>
+                onclick="toggleJobDashboard()">查看任務</button>
+        <button class="btn-secondary job-refresh" onclick="loadJobs(); loadMetrics()">更新</button>
+        <button class="btn-secondary job-refresh" id="ops-toggle" aria-controls="ops-tools" aria-expanded="false">系統資訊<span id="ops-attention"></span></button>
       </div>
     </div>
     <div class="job-dashboard-details" id="job-dashboard-details">
@@ -1840,6 +1767,7 @@
   </section>
 
   <!-- Ops Dashboard -->
+  <div id="ops-tools" hidden>
   <section class="ops-dashboard" id="ops-dashboard">
     <div class="ops-tile">
       <div class="ops-label">維運狀態</div>
@@ -1896,6 +1824,10 @@
     </div>
   </section>
 
+    <button id="quality-recheck-all-button" type="button" class="btn-secondary" aria-busy="false"
+            title="以既有逐字稿與全部保留原始媒體檢核品質，不呼叫 AI"
+            onclick="recheckAllMeetingTranscriptQuality()">⌁ 全部檢核</button>
+  </div>
   <p id="ops-backup-warning" role="status" hidden>備份警示：備份未通過驗證。會議功能可繼續使用，請通知管理員。</p>
 
   <!-- Content -->
@@ -1909,38 +1841,40 @@
       </div>
     </div>
 
-    <!-- Detail -->
-    <div class="detail-panel" id="detail-panel" aria-label="會議詳情" aria-busy="false">
-      <div id="detail-status" class="detail-status sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-      <div class="detail-content" id="detail-content">
-        <div class="detail-placeholder">
-          <div class="icon">📋</div>
-          <p>從左側選擇一筆會議記錄以查看詳情</p>
-        </div>
-      </div>
-    </div>
-
   </div>
+  </main>
+    <!-- Detail -->
+    <div class="detail-panel" id="detail-panel" aria-label="會議詳情" aria-busy="false" hidden role="region">
+      <div class="reader-bar">
+        <button class="btn-secondary" id="back-to-meetings" onclick="OperatorUI.closeReader()">← 返回清單</button>
+        <button id="reading-mode-button" class="btn-secondary" onclick="toggleReadingMode()">⛶ 閱讀模式</button>
+      </div>
+      <div id="detail-status" class="detail-status sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="detail-content" id="detail-content"></div>
+    </div>
 </div>
 
 <!-- Upload Modal -->
 <div class="modal-overlay" id="upload-modal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
     <div class="modal-header">
-      <div class="modal-title" id="upload-modal-title">上傳音訊/影片並產生會議記錄</div>
+      <div class="modal-title" id="upload-modal-title" title="上傳音訊/影片並產生會議記錄">上傳影音</div>
       <button class="modal-close" aria-label="關閉上傳視窗" onclick="closeUploadModal()">×</button>
     </div>
     <div class="modal-body">
       <div class="upload-area" id="drop-zone" role="button" tabindex="0" aria-label="選擇要上傳的音訊或影片檔案" aria-describedby="file-name-display upload-limit-hint" aria-disabled="false" onclick="openUploadFilePicker()">
-        <div class="icon">📤</div>
-        <div id="file-name-display">點擊選擇檔案，或將檔案拖曳至此</div>
-        <span id="upload-limit-hint">支援常見音訊/影片格式 (預設最高 500 MiB)</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
+        <div id="file-name-display">選擇檔案或拖曳至此</div>
+        <span id="upload-limit-hint">單檔上限 500 MiB</span>
         <input type="file" id="file-input" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.webm,.mp4,.mov,.avi,.mkv,.mpeg,.mpg,.wmv" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="custom-title">自訂會議標題 (選填)</label>
+        <details class="formats"><summary>支援的檔案格式</summary><span id="upload-formats"></span></details>
+        <label class="form-label" for="custom-title">會議標題 (選填)</label>
         <input type="text" id="custom-title" class="form-input" placeholder="例如：2026 Q3 產品規畫會議" />
       </div>
+      <details class="options">
+        <summary>專有詞彙、前次會議紀錄<span class="option-state"></span></summary>
       <div class="form-group">
         <label class="form-label" for="custom-vocabulary">專有詞彙 (選填)</label>
         <input type="text" id="custom-vocabulary" class="form-input" maxlength="1200" placeholder="例如：佳世達、S-ring、IEC 62304" />
@@ -1949,8 +1883,9 @@
         <label class="form-label" for="previous-minutes-input">前次會議紀錄 Word (選填)</label>
         <input type="file" id="previous-minutes-input" class="form-input" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="previous-minutes-hint previous-minutes-status" />
         <span id="previous-minutes-hint">僅支援含可讀文字的 .docx，預設上限 20 MiB；本次狀態仍以本次逐字稿為準。</span>
-        <div id="previous-minutes-status" role="status" aria-live="polite">未選擇前次會議紀錄。</div>
       </div>
+      </details>
+      <div id="previous-minutes-status" role="status" aria-live="polite"></div>
       <div class="progress-box" id="progress-box" role="status" aria-live="polite" aria-atomic="true" aria-busy="false">
         <div class="progress-text">
           <div class="loading-spinner" style="width: 14px; height: 14px; border-width: 2px;"></div>
@@ -2064,16 +1999,16 @@
 <div class="modal-overlay" id="record-modal">
   <div class="modal" style="max-width: 520px;" role="dialog" aria-modal="true" aria-labelledby="record-modal-title">
     <div class="modal-header">
-      <div class="modal-title" id="record-modal-title">🔴 即時錄製會議</div>
+      <div class="modal-title" id="record-modal-title">錄製會議</div>
       <button class="modal-close" id="rec-close-btn" aria-label="關閉錄製視窗" onclick="closeRecordModal()">×</button>
     </div>
     <div class="modal-body">
 
       <!-- 模式選擇 -->
       <div class="rec-mode-tabs" role="radiogroup" aria-label="錄製模式">
-        <button class="rec-tab active" id="tab-audio" role="radio" aria-checked="true" tabindex="0" onclick="switchRecMode('audio')" onkeydown="handleRecordingModeKeydown(event)">🎙 僅錄音</button>
-        <button class="rec-tab" id="tab-video" role="radio" aria-checked="false" tabindex="-1" onclick="switchRecMode('video')" onkeydown="handleRecordingModeKeydown(event)">🎥 鏡頭錄影</button>
-        <button class="rec-tab" id="tab-screen" role="radio" aria-checked="false" tabindex="-1" onclick="switchRecMode('screen')" onkeydown="handleRecordingModeKeydown(event)" aria-controls="rec-screen-options">🖥 螢幕錄影/分頁音訊</button>
+        <button class="rec-tab active" id="tab-audio" role="radio" aria-checked="true" tabindex="0" onclick="switchRecMode('audio')" onkeydown="handleRecordingModeKeydown(event)">僅錄音</button>
+        <button class="rec-tab" id="tab-video" role="radio" aria-checked="false" tabindex="-1" onclick="switchRecMode('video')" onkeydown="handleRecordingModeKeydown(event)">鏡頭錄影</button>
+        <button class="rec-tab" id="tab-screen" role="radio" aria-checked="false" tabindex="-1" onclick="switchRecMode('screen')" onkeydown="handleRecordingModeKeydown(event)" aria-controls="rec-screen-options" title="螢幕錄影/分頁音訊">螢幕與音訊</button>
       </div>
       <div class="rec-screen-options" id="rec-screen-options" aria-labelledby="tab-screen" hidden>
         <label class="rec-check">
@@ -2081,15 +2016,6 @@
           <span>同時錄麥克風，錄製中可關閉</span>
         </label>
         <p class="rec-screen-audio-requirement" role="note"><strong>分享音訊為必要條件：</strong>選擇分頁、視窗或整個螢幕後，請確認分享音訊已開啟。也可使用<a href="/static/knowledge.html#recording">Windows 桌面錄音</a>直接收系統聲音。未取得音軌時不會開始錄製。</p>
-      </div>
-      <div class="rec-quality-box">
-        <label class="form-label" for="rec-quality-profile">錄製品質</label>
-        <select id="rec-quality-profile" class="form-input" onchange="handleRecordingProfileChange()">
-          <option value="audio_standard">標準語音（推薦）</option>
-          <option value="audio_compact">省容量語音</option>
-          <option value="video_balanced">錄影平衡</option>
-        </select>
-        <div class="rec-size-estimate" id="rec-size-estimate" aria-live="polite">每小時預估容量：載入中…</div>
       </div>
 
       <!-- 錄影預覽（錄影模式才顯示） -->
@@ -2107,10 +2033,22 @@
         <label class="form-label" for="rec-title">會議標題 (選填)</label>
         <input type="text" id="rec-title" class="form-input" placeholder="例如：週例會" />
       </div>
+      <details class="options">
+        <summary>錄製品質、專有詞彙<span class="option-state"></span></summary>
+      <div class="rec-quality-box">
+        <label class="form-label" for="rec-quality-profile">錄製品質</label>
+        <select id="rec-quality-profile" class="form-input" onchange="handleRecordingProfileChange()">
+          <option value="audio_standard">標準語音（推薦）</option>
+          <option value="audio_compact">省容量語音</option>
+          <option value="video_balanced">錄影平衡</option>
+        </select>
+        <div class="rec-size-estimate" id="rec-size-estimate" aria-live="polite">每小時預估容量：載入中…</div>
+      </div>
       <div class="form-group" style="margin-bottom: 16px;">
         <label class="form-label" for="rec-vocabulary">專有詞彙 (選填)</label>
         <input type="text" id="rec-vocabulary" class="form-input" maxlength="1200" placeholder="例如：佳世達、S-ring、IEC 62304" />
       </div>
+      </details>
 
       <!-- 完成提示 -->
       <div class="rec-result" id="rec-result">
@@ -2142,6 +2080,7 @@
 </div>
 
 <script src="/static/modal-accessibility.js"></script>
+<script src="/static/operator.js"></script>
 <script src="/static/dashboard-requests.js"></script>
 <script src="/static/minutes-reader.js"></script>
 <link rel="stylesheet" href="/static/storage-capacity.css">
@@ -2923,7 +2862,8 @@ function updateUploadLimitHint() {
   const extensions = supportedUploadExtensions()
     .map(ext => ext.replace('.', ''))
     .join(', ');
-  hint.textContent = `支援 ${extensions || '常見音訊/影片格式'}，單檔上限 ${formatBytes(runtimeConfig.max_upload_bytes)}`;
+  hint.textContent = `單檔上限 ${formatBytes(runtimeConfig.max_upload_bytes)}`;
+  document.getElementById('upload-formats').textContent = extensions || '常見音訊/影片格式';
 }
 
 function supportedUploadExtensions() {
@@ -3404,7 +3344,7 @@ function renderCardQuality(record, qualityType = 'all') {
     approved: '已核准',
   };
   chips.push(
-    `<span class="card-quality-chip ${reviewStatus === 'approved' ? 'good' : 'needs-review'}">` +
+    `<span class="card-quality-chip ${reviewStatus === 'approved' ? 'good' : reviewStatus === 'needs_review' ? 'needs-review' : 'review-state'}">` +
     `${escapeHtml(reviewLabels[reviewStatus] || reviewStatus)}</span>`
   );
   let hasTranscriptWarningChip = false;
@@ -3422,6 +3362,7 @@ function renderCardQuality(record, qualityType = 'all') {
   } else if (label) {
     chips.push(`<span class="card-quality-chip needs-review">${escapeHtml(label)}</span>`);
   }
+  const statusChips = chips.length;
   if (warningCount > 0) {
     const defaultWarningType = cardWarningTypeLabel(warningPreview, reviewSegmentDetails.length > 0, warningText);
     const warningType = contextualCardWarningTypeLabel(defaultWarningType, filterType);
@@ -3482,7 +3423,8 @@ function renderCardQuality(record, qualityType = 'all') {
       chips.push(`<span class="card-quality-chip needs-review review-segment-note" title="此紀錄缺少可直接重跑的分段資料；請開啟問題分段後依原始檔時間複核">需詳情複核</span>`);
     }
   }
-  const qualityRow = chips.length ? `<div class="card-quality-row">${chips.join('')}</div>` : '';
+  const extra = chips.splice(statusChips);
+  const qualityRow = `<div class="card-quality-row">${chips.join('')}</div>`;
   const groupedReasonMap = new Map();
   reviewSegmentDetails.forEach(segment => {
     const issue = String(segment.issue || '').trim();
@@ -3540,9 +3482,12 @@ function renderCardQuality(record, qualityType = 'all') {
       }[filterType] || '需複核')
     : '需複核';
   const reason = visibleReason
-    ? `<div class="card-review-reason" title="${escapeHtml(reasonTitle || visibleReason)}">${escapeHtml(reasonPrefix)}：${escapeHtml(visibleReason)}${escapeHtml(extraReasonText)}</div>`
+    ? `<span class="card-review-reason" title="${escapeHtml(reasonTitle || visibleReason)}">${escapeHtml(reasonPrefix)}：${escapeHtml(visibleReason)}${escapeHtml(extraReasonText)}</span>`
     : '';
-  return `${qualityRow}${reason}`;
+  if (!extra.length) return `${qualityRow}${reason}`;
+  return `${qualityRow}<details class="row-warnings" onclick="event.stopPropagation()">
+    <summary>${reason || '查看品質警示'}</summary><div class="card-quality-row">${extra.join('')}</div>
+  </details>`;
 }
 
 function isNeedsReviewRecord(record) {
@@ -3652,7 +3597,7 @@ async function openDetailAndFocusSegment(event, id, segmentIndex, fallbackStartS
   event?.stopPropagation();
   event?.preventDefault();
   await openDetail(id);
-  const focus = () => focusQualitySegment(segmentIndex, fallbackStartSeconds);
+  const focus = () => currentId === id && focusQualitySegment(segmentIndex, fallbackStartSeconds);
   if (window.requestAnimationFrame) {
     window.requestAnimationFrame(focus);
   } else {
@@ -3677,7 +3622,7 @@ async function openDetailAndFocusSourceMedia(event, id) {
   event?.stopPropagation();
   event?.preventDefault();
   await openDetail(id);
-  const focus = () => focusSourceMediaEvidence();
+  const focus = () => currentId === id && focusSourceMediaEvidence();
   if (window.requestAnimationFrame) {
     window.requestAnimationFrame(focus);
   } else {
@@ -3696,6 +3641,7 @@ async function loadMeetings(query = '') {
   const qualityType = selectedQualityFilterType();
   const qualityTypeLabelText = qualityFilterLabel(qualityType);
   const reviewOnly = Boolean(document.getElementById('needs-review-filter')?.checked) || qualityType !== 'all';
+  OperatorUI.showFilterState(reviewOnly, query);
   if (activeMeetingsRequest) activeMeetingsRequest.abort();
   const requestController = new AbortController();
   activeMeetingsRequest = requestController;
@@ -3726,19 +3672,22 @@ async function loadMeetings(query = '') {
       : `共 ${total} 筆${reviewOnly ? '需複核' : ''}會議記錄`;
 
     document.getElementById('total-count').textContent = qualityTypeLabelText ? records.length : total;
-    statusEl.textContent = statusPrefix;
+    statusEl.textContent = !query && !reviewOnly && records.length < total
+      ? `顯示最近 ${records.length} 筆，較早的紀錄請用搜尋。` : statusPrefix;
+    if (records.length < total) statusEl.classList.remove('sr-only');
 
     if (!records.length) {
+      statusEl.classList.add('sr-only');
       const safeQuery = escapeHtml(query);
       const emptyText = reviewOnly
         ? (query
           ? `找不到包含「${safeQuery}」且符合${qualityTypeLabelText || '需複核'}的會議記錄`
           : `目前沒有${qualityTypeLabelText || '需複核'}的會議記錄`)
-        : (query ? `找不到包含「${safeQuery}」的會議記錄` : '尚無會議記錄<br>請先上傳音訊/影片或使用桌面 GUI 建立一筆記錄');
+        : (query ? `找不到包含「${safeQuery}」的會議記錄` : '還沒有會議紀錄。請按「開始錄製」或「上傳影音」。');
       listEl.innerHTML = `
         <div class="empty-state">
-          <div class="icon">🗂</div>
           <p>${emptyText}</p>
+          ${query || reviewOnly ? '<button class="btn-secondary" onclick="OperatorUI.clearFilters()">顯示全部會議</button>' : ''}
         </div>`;
       statusEl.textContent = reviewOnly
         ? (query ? `找不到包含「${query}」且符合${qualityTypeLabelText || '需複核'}的會議記錄` : `目前沒有${qualityTypeLabelText || '需複核'}的會議記錄`)
@@ -3749,29 +3698,19 @@ async function loadMeetings(query = '') {
     const duplicateCounts = sourceMediaDuplicateCounts(records);
     listEl.innerHTML = records.map(r => `
       <div class="card ${r.id === currentId ? 'active' : ''}"
-           data-id="${r.id}" data-title="${escapeHtml(r.title)}" role="button" tabindex="0"
-           aria-label="開啟會議 ${escapeHtml(r.title)}" onclick="openDetail(${r.id})"
-           onkeydown="handleMeetingCardKeydown(event, ${r.id})">
-        <div class="card-header">
+           data-id="${r.id}" data-title="${escapeHtml(r.title)}" onclick="openDetail(${r.id})">
+        <div class="card-header" role="button" tabindex="0"
+             aria-label="開啟會議 ${escapeHtml(r.title)}" onkeydown="handleMeetingCardKeydown(event, ${r.id})">
           <div class="card-title">${escapeHtml(r.title)}</div>
-          <div class="card-header-actions">
-            <div class="card-id">#${r.id}</div>
-            <button onclick="deleteMeeting(event, ${r.id})"
-                    class="card-delete-button"
-                    title="刪除會議記錄"
-                    aria-label="刪除會議記錄 ${escapeHtml(r.title)}">
-              🗑️
-            </button>
-          </div>
+          <div class="card-preview">${escapeHtml(r.summary_preview || '')}</div>
         </div>
         <div class="card-meta">
-          <span>📅 ${r.date}</span>
-          <span class="dot"></span>
+          <span>${escapeHtml(r.date)}</span>
           ${renderCardSourceMedia(r)}
           ${renderSourceDuplicateChip(r, duplicateCounts)}
         </div>
-        ${renderCardQuality(r, qualityType)}
-        <div class="card-preview">${escapeHtml(r.summary_preview || '（無摘要）')}</div>
+        <div class="card-check">${renderCardQuality(r, qualityType)}</div>
+        <span class="row-arrow" aria-hidden="true">›</span>
       </div>
     `).join('');
 
@@ -3779,10 +3718,13 @@ async function loadMeetings(query = '') {
     if (err.name === 'AbortError') return;
     listEl.innerHTML = `
       <div class="empty-state">
-        <div class="icon">❌</div>
-        <p>載入失敗：${err.message}<br>請確認後端 API 是否正常運行</p>
+        <p role="alert">暫時無法載入會議，請重新整理清單。</p>
+        <button class="btn-secondary" onclick="loadMeetings(document.getElementById('search-input').value.trim())">重新載入</button>
+        <details><summary>錯誤資訊</summary>${escapeHtml(err.message)}</details>
       </div>`;
-    statusEl.textContent = `載入失敗：${err.message}`;
+    statusEl.classList.add('sr-only');
+    statusEl.textContent = '暫時無法載入會議，請重新整理清單。';
+    document.getElementById('total-count').textContent = '–';
   } finally {
     if (activeMeetingsRequest === requestController) setElementBusy(listEl, false);
     if (activeMeetingsRequest === requestController) activeMeetingsRequest = null;
@@ -3792,8 +3734,8 @@ async function loadMeetings(query = '') {
 // ── 刪除會議記錄 ────────────────────────────────────────────────────
 async function deleteMeeting(event, id) {
   event.stopPropagation(); // 阻止點擊事件氣泡，避免觸發 openDetail
-  const card = event.currentTarget.closest('.card');
-  const title = card?.dataset?.title || `#${id}`;
+  if (currentMeetingData?.id !== id) return;
+  const title = currentMeetingData.title || `#${id}`;
 
   if (!confirm(`確定要刪除「${title}」嗎？\n此動作將一併刪除關聯的 Markdown 檔案，且無法復原。`)) {
     return;
@@ -3807,15 +3749,8 @@ async function deleteMeeting(event, id) {
 
     // 如果刪除的是當前正在檢視的記錄，清空右側面板
     if (currentId === id) {
-      currentId = null;
-      currentMeetingData = null;
-      setDetailBusy(false);
+      OperatorUI.closeReader();
       setDetailStatus('已清空會議詳情');
-      detailContentElement().innerHTML = `
-        <div class="empty-state">
-          <div class="icon">🤖</div>
-          <p>AI 語音會議助理<br>請在左側點選會議記錄，或點擊「上傳音訊/影片」</p>
-        </div>`;
     }
 
     // 重新載入列表
@@ -4355,6 +4290,8 @@ function focusQualitySegment(segmentIndex, fallbackStartSeconds = null) {
     return;
   }
   const segment = button.closest('.segment-status');
+  const tools = segment?.closest?.('.quality-tools');
+  if (tools) tools.open = true;
   const segmentStartSeconds = Number(segment?.dataset.startSeconds);
   const startSeconds = hasFallbackSeconds
     ? fallbackSeconds
@@ -4890,18 +4827,18 @@ function renderQualityReport(meeting) {
     ? `模型：${String(semanticReview?.model || '未記錄')}；${String(semanticReview?.reviewed_at || '')}`
     : '';
   return `<div class="quality-strip">
+    ${reviewSegments}
+    ${warnings}
+    <details class="quality-tools"><summary>品質檢查與分段明細 · ${scoreText} ${escapeHtml(report.label || '')}</summary>
     <div class="quality-summary">
-      <span class="quality-score">${scoreText}</span>
-      <span>${escapeHtml(report.label || '')}</span>
       <span class="meta-chip">${escapeHtml((report.speaker_labels || []).length)} 個發言者標籤</span>
       <span class="meta-chip">${escapeHtml(report.timestamp_count || 0)} 個時間戳</span>
       ${recheckText ? `<span class="meta-chip" title="${escapeHtml(recheckTitle)}">${escapeHtml(recheckText)}</span>` : ''}
       ${semanticReviewText ? `<span class="meta-chip" title="${escapeHtml(semanticReviewTitle)}">${escapeHtml(semanticReviewText)}</span>` : ''}
     </div>
-    ${reviewSegments}
-    ${warnings}
     ${qualityActions}
     <div class="segment-status-list">${segments}</div>
+    </details>
   </div>`;
 }
 
@@ -4974,6 +4911,8 @@ function syncActiveTimecode(seconds = 0) {
 function seekSourceAudio(seconds = 0) {
   const player = document.getElementById('source-media-player');
   if (!player) return;
+  const group = player.closest?.('.playback');
+  if (group && !group.open) focusSourceMediaEvidence();
   const targetSeconds = Math.max(0, Number(seconds) || 0);
   player.currentTime = targetSeconds;
   syncActiveTimecode(targetSeconds);
@@ -4996,6 +4935,8 @@ function applyPendingSourceMediaSeek(player) {
 function cueSourceMedia(seconds = 0) {
   const player = document.getElementById('source-media-player');
   if (!player) return false;
+  const group = player.closest?.('.playback');
+  if (group) group.open = true;
   const targetSeconds = Math.max(0, Number(seconds) || 0);
   if (Number(player.readyState || 0) < 1) {
     player.dataset.pendingSeekSeconds = String(targetSeconds);
@@ -5018,6 +4959,8 @@ function focusSourceMediaEvidence() {
     setDetailStatus('找不到原始檔播放器');
     return false;
   }
+  const group = evidence.closest?.('.playback');
+  if (group) group.open = true;
   evidence.scrollIntoView({ block: 'center', behavior: 'smooth' });
   if (player) {
     player.focus?.({ preventScroll: true });
@@ -5728,7 +5671,9 @@ function syncReadingModeButton() {
   const button = document.getElementById('reading-mode-button');
   if (!button) return;
   const isReadingMode = document.querySelector('.app')?.classList.contains('reading-mode');
-  button.textContent = isReadingMode ? '↩ 顯示清單' : '⛶ 閱讀模式';
+  button.textContent = isReadingMode ? '縮小閱讀區' : '⛶ 閱讀模式';
+  button.setAttribute('aria-pressed', String(isReadingMode));
+  OperatorUI.syncReader();
 }
 
 function toggleReadingMode() {
@@ -5804,7 +5749,7 @@ function renderMeetingReviewPanel(meeting) {
   return `<section class="meeting-review-panel" aria-label="會議人工審查狀態">
     <div class="meeting-review-copy">
       <strong><span class="meeting-review-badge ${badgeClass}">${escapeHtml(meetingReviewStatusLabel(status))}</span>AI 產出不等於正式核准</strong>
-      <span>人工審查狀態會與品質警示、內容版本分開保存${reviewerText}${noteText}${hashText}</span>
+      <span>${blockers && status === 'reviewed' ? '請先處理品質警示，再核准紀錄。' : ''}${reviewerText}${noteText}${hashText}</span>
     </div>
     <div class="meeting-review-actions">${actions.join('')}</div>
   </section>`;
@@ -5922,7 +5867,9 @@ async function updateMeetingReview(meetingId, status) {
 }
 
 async function openDetail(id) {
+  const request = OperatorUI.openReader();
   currentId = id;
+  currentMeetingData = null;
 
   // 更新 active 狀態
   document.querySelectorAll('.card').forEach(c => {
@@ -5943,6 +5890,7 @@ async function openDetail(id) {
     const res = await fetch(`${API}/meetings/${id}`);
     if (!res.ok) throw new Error(await apiErrorMessage(res));
     const r = await res.json();
+    if (!OperatorUI.isCurrent(request)) return;
     currentMeetingData = r;
 
     // 渲染 Markdown
@@ -5958,9 +5906,12 @@ async function openDetail(id) {
         <div class="detail-topline">
           <div class="detail-title">${escapeHtml(r.title)}</div>
           <div class="detail-actions">
-            <button id="reading-mode-button" class="btn-secondary" onclick="toggleReadingMode()">⛶ 閱讀模式</button>
-            <button id="edit-summary-button" class="btn-secondary" title="編輯摘要、決議與待辦" onclick="openSummaryEditor()">✎ 摘要</button>
-            <button id="edit-transcript-button" class="btn-secondary" title="編輯完整逐字稿" onclick="openTranscriptEditor()">📝 逐字稿</button>
+            <a href="${API}/meetings/${id}/export/docx?layout=topics" class="btn-primary" download>議題式 Word</a>
+            <a href="${API}/meetings/${id}/export/docx?layout=original" class="btn-secondary" download>原格式 Word</a>
+            <details class="reader-tools"><summary>更多操作</summary>
+            <div class="card-header-actions">
+            <button id="edit-summary-button" class="btn-secondary" title="編輯摘要、決議與待辦" onclick="openSummaryEditor()">編輯摘要</button>
+            <button id="edit-transcript-button" class="btn-secondary" title="編輯完整逐字稿" onclick="openTranscriptEditor()">編輯逐字稿</button>
             <button id="revision-history-button" class="btn-secondary" title="查看 AI 原稿與修改前版本" onclick="openRevisionHistory()">☷ 版本</button>
             <button id="rerun-summary-button" class="btn-secondary" aria-describedby="detail-status" aria-busy="false" title="沿用逐字稿，只重新產生摘要、決議與待辦" onclick="rerunMeeting(${id}, null, true)">↻ 重整摘要</button>
             <button id="rerun-summary-high-quality-button" class="btn-secondary" aria-describedby="detail-status" aria-busy="false" title="沿用逐字稿，增加一次第二模型證據查核" onclick="rerunMeeting(${id}, null, true, true)">✓ 高品質重整</button>
@@ -5975,12 +5926,12 @@ async function openDetail(id) {
                    accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.csv,.docx"
                    onchange="uploadEvidence(${id}, this.files[0]); this.value='';">
             <span id="evidence-upload-status" class="evidence-upload-status" role="status" aria-live="polite" aria-atomic="true" aria-busy="false"></span>
-            <a href="${API}/meetings/${id}/export/docx?layout=topics" class="btn-primary" style="text-decoration: none; flex-shrink: 0;" download>📥 議題式 Word</a>
-            <a href="${API}/meetings/${id}/export/docx?layout=original" class="btn-secondary" download>原格式 Word</a>
+            <button class="card-delete-button" onclick="deleteMeeting(event, ${id})" aria-label="刪除會議記錄 ${escapeHtml(r.title)}">刪除會議紀錄</button>
+            </div></details>
           </div>
         </div>
         <div class="detail-meta-row" style="margin-top: 12px;">
-          <div class="meta-chip"><span class="icon">📅</span>${r.date}</div>
+          <div class="meta-chip">${escapeHtml(r.date)} · #${id}</div>
           ${renderDetailSourceMediaChip(r)}
           ${window.previousMinutesRerun?.renderLineage(r) || ''}
           <div class="meta-chip"><span class="icon">⏰</span>${formatDate(r.created_at)}</div>
@@ -5989,7 +5940,7 @@ async function openDetail(id) {
       ${renderMeetingReviewPanel(r)}
       ${(r.structured_items || []).length ? `<details class="minutes-item-review"><summary>D/R/A 逐項審查（${r.structured_items.length} 項）</summary>${renderStructuredReviewPanel(r)}</details>` : ''}
       ${renderQualityReport(r)}
-      ${renderAudioEvidence(r)}
+      <details class="playback" ${sourceMediaAvailable(r) ? '' : 'open'}><summary>${sourceMediaAvailable(r) ? '播放或下載原始影音' : '找不到原始影音，請補回原始檔'}</summary>${renderAudioEvidence(r)}</details>
       <div class="document-view">
         ${html}
       </div>
@@ -5999,14 +5950,16 @@ async function openDetail(id) {
     enhanceSourceMediaPlayer();
     syncReadingModeButton();
   } catch (err) {
+    if (!OperatorUI.isCurrent(request)) return;
     setDetailStatus(`無法載入會議詳情：${err.message}`);
     detailContent.innerHTML = `
       <div class="detail-placeholder">
-        <div class="icon">❌</div>
-        <p>無法載入詳情：${err.message}</p>
+        <p role="alert">無法開啟這筆會議，請重試或返回清單。</p>
+        <button class="btn-secondary" onclick="openDetail(${id})">重試</button>
+        <details><summary>錯誤資訊</summary>${escapeHtml(err.message)}</details>
       </div>`;
   } finally {
-    setDetailBusy(false);
+    if (OperatorUI.isCurrent(request)) setDetailBusy(false);
   }
 }
 
@@ -6016,6 +5969,7 @@ document.getElementById('search-input').addEventListener('input', e => {
   debounceTimer = setTimeout(() => loadMeetings(e.target.value.trim()), 300);
 });
 document.getElementById('needs-review-filter').addEventListener('change', () => {
+  if (!document.getElementById('needs-review-filter').checked) document.getElementById('quality-type-filter').value = 'all';
   loadMeetings(document.getElementById('search-input').value.trim());
 });
 document.getElementById('quality-type-filter').addEventListener('change', () => {
@@ -6115,7 +6069,7 @@ function setJobDashboardExpanded(expanded) {
   if (!dashboard || !toggle) return;
   dashboard.classList.toggle('expanded', expanded);
   toggle.setAttribute('aria-expanded', String(expanded));
-  toggle.textContent = expanded ? '收合' : '展開';
+  toggle.textContent = expanded ? '收合任務' : '查看任務';
 }
 
 function toggleJobDashboard() {
@@ -6131,11 +6085,10 @@ function updateJobDashboardSummary(jobs = []) {
     return;
   }
 
-  const count = status => jobs.filter(job => job.status === status).length;
-  summary.innerHTML = `
-    <span class="job-summary-item status-processing">處理中 <strong>${count('processing')}</strong></span>
-    <span class="job-summary-item status-pending">等待 <strong>${count('pending')}</strong></span>
-    <span class="job-summary-item status-failed">失敗 <strong>${count('failed')}</strong></span>`;
+  summary.innerHTML = [['processing', '處理中'], ['pending', '等待中'], ['failed', '失敗']].map(([status, label]) => {
+    const count = jobs.filter(job => job.status === status).length;
+    return count ? `<span class="job-summary-item status-${status}">${label} <strong>${count}</strong></span>` : '';
+  }).join('') || '近期任務皆已結束';
 }
 
 function closeJobEvents() {
@@ -6183,7 +6136,7 @@ async function loadJobs() {
   const request = DashboardRequests.begin('jobs', 15000);
   if (!request) return;
   setElementBusy(jobList, true);
-  if (summary) summary.textContent = '載入任務中...';
+  if (summary && !summary.textContent) summary.textContent = '載入任務中...';
 
   try {
     const data = await request.json(`${API}/jobs?limit=20`);
@@ -6195,7 +6148,7 @@ async function loadJobs() {
       return;
     }
 
-    jobList.innerHTML = jobs.slice(0, 6).map(renderJobPill).join('');
+    jobList.innerHTML = jobs.map(renderJobPill).join('');
   } catch (err) {
     jobList.innerHTML = `<div class="job-empty">請按「更新」重試任務讀取。${request.timedOut ? '連線逾時。' : escapeHtml(err.message)}</div>`;
     if (summary) summary.textContent = '讀取失敗，請按更新';
@@ -6313,6 +6266,7 @@ async function loadMetrics() {
 }
 
 function showQualityTypeMeetings(type = 'all') {
+  OperatorUI.openFilters();
   const filter = document.getElementById('needs-review-filter');
   const qualityTypeFilter = document.getElementById('quality-type-filter');
   const search = document.getElementById('search-input');
@@ -6363,6 +6317,7 @@ function clearActiveUploadPoll() {
 
 function openUploadModal() {
   resetUploadForm();
+  OperatorUI.resetOptions(uploadModal);
   openAccessibleModal(uploadModal, dropZone);
 }
 
@@ -6425,7 +6380,7 @@ function resetUploadForm() {
   document.getElementById('custom-title').value = '';
   document.getElementById('custom-vocabulary').value = '';
   window.previousMinutesUpload?.reset();
-  fileNameDisplay.textContent = '點擊選擇檔案，或將檔案拖曳至此';
+  fileNameDisplay.textContent = '選擇檔案或拖曳至此';
   fileNameDisplay.style.color = '';
   progressBox.classList.remove('show');
   btnCancel.disabled = false;
@@ -6671,6 +6626,7 @@ const recIncludeMic = document.getElementById('rec-include-mic');
 
 function openRecordModal() {
   resetRecorder(); RecordingRecovery.refresh();
+  OperatorUI.resetOptions(recModal);
   window.TrainingRecording?.opened();
   openAccessibleModal(recModal, document.getElementById('rec-title'));
 }
