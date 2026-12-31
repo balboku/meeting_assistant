@@ -8,13 +8,26 @@ _METAL = re.compile(r"熔接|融接|焊接|壓接|鉚接|零件|部品|治具|�
 
 def normalize_parts(text):
     """Only correct established component homophones in a parts context."""
+    if not text or ("同環" not in text and "同棒" not in text):
+        return text
+    # A later turn about stock may omit the part type. Require the same
+    # transcript to establish the parts pair; never infer 同伴 means 銅棒.
+    pair = re.compile(r"(?<!不)[同銅]環(?:跟|及|、|與|和)[同銅]棒(?!球|次)")
+    anchored = False
+
     def line(match):
+        nonlocal anchored
         value = match[0]
-        if _METAL.search(value):
+        is_turn = _TURN.match(value)
+        if _METAL.search(value) or ("備料" in value and pair.search(value)):
             value = re.sub(r"(?<!不)同環(?!境|節|保|路|狀)", "銅環", value)
             value = re.sub(r"(?<!不)同棒(?!球|次)", "銅棒", value)
+            if is_turn and pair.search(value):
+                anchored = True
+        elif anchored and is_turn and re.search(r"料不足|試的|試過|缺料|備料", value):
+            value = re.sub(r"(?<=同伴)同環(?=[的，。就是、]|$)", "銅環", value)
         return value
-    return re.sub(r"[^\n]+", line, text) if "同環" in text or "同棒" in text else text
+    return re.sub(r"[^\n]+", line, text)
 
 
 def _time(seconds):
@@ -47,7 +60,8 @@ def guard_report(report, transcript):
     problems = [g["reason"] for g in gaps]
     for m in _TURN.finditer(transcript):
         words = m[3]
-        if (("考過" in words and re.search("熱處理|烘|溫度|樣品|正負|滅菌|預熱|±", words))
+        if ("同伴銅環" in words
+                or ("考過" in words and re.search("熱處理|烘|溫度|樣品|正負|滅菌|預熱|±", words))
                 or ("江志達" in words and "佳世達" in transcript)):
             problems.append(f"{m[1]}:{m[2]} 名詞或人名疑有同音誤轉，保留原文，請核對原音")
     for seg in report.get("segments", []):

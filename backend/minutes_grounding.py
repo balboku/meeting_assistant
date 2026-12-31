@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 import re
 
+from backend.minutes_actions import join_deliverables
 
 
 _WEEKDAY_INDEX = dict(zip("一二三四五六日天", [0, 1, 2, 3, 4, 5, 6, 6]))
@@ -16,7 +17,7 @@ _REQUIRED = re.compile(
     r"|(?:\btrial\b|試驗|驗證|測試).{0,12}(?:才|待|再確認|再定義|後再|後決定)"
     r"|尚未定案|待驗證|待確認", re.I
 )
-_UNKNOWN = re.compile(r"不明|未知|不詳|無法辨識|未辨識|多人重疊|unknown", re.I)
+_UNKNOWN = re.compile(r"不明|未知|不詳|無法辨識|未辨識|多人重疊|多人／切換|（片段 \d+|unknown", re.I)
 
 
 def _resolve_spoken_due(source_text, meeting_date):
@@ -66,13 +67,24 @@ def guard_decision(item, turns):
                 and _REQUIRED.search(following) and following not in quotes):
             quotes.append(following)
             item["evidence_timecodes"].append(f"{end // 60:02}:{end % 60:02}")
-    condition = next((q for q in [*quotes, text, basis] if _REQUIRED.search(q)), None)
+    condition = next((q for q in quotes if _REQUIRED.search(q)), None)
+    if not condition and (_REQUIRED.search(text) or _REQUIRED.search(basis)):
+        item["status"] = "pending"
+        item["verification_required"] = True
+        item["basis"] = "條件待核對，引用發言不足以確認。"
+        return
     if not condition:
         return
     item["status"] = "pending"
     item["verification_required"] = True
     term = "trial" if re.search(r"\btrial\b", condition, re.I) else "驗證"
     proposal = re.sub(r"^(?:已確認|已決議|確定|正式決定)[：:， ]*", "", text).rstrip("。")
+    if "待驗證：" in proposal:
+        return
+    if not re.search(r"\btrial\b|試驗|試做|試作|驗證|測試|實驗|樣品確認", condition, re.I):
+        item["decision"] = f"待確認：{proposal}"
+        item["basis"] = "原文條件：「" + condition.strip() + "」"
+        return
     item["decision"] = f"待驗證：{proposal}。是否採用須依 {term} 結果再決定。"
     # Do not keep an invented basis that claims an unconditional approval.
     item["basis"] = "原文條件：「" + condition.strip() + "」"
@@ -104,44 +116,13 @@ def guard_action(item, turns, meeting_date, transcript):
     spoken = max(options, key=len, default=None)
     if not spoken and len(set(dates)) == 1:
         spoken = dates[0]
-    source = spoken or preferred
+    source = spoken or (preferred if not sources else "")
     if source:
         item["due_source"] = source
         item["due"] = _resolve_spoken_due(source, meeting_date)
-
-def _compact(text):
-    return re.sub(r"[\s，,。；;：:、]+", "", text).lower().replace("正負", "±")
+    elif sources:
+        item["due_source"] = item["due"] = "未提及"
 
 
 def supplement_deliverables(actions, turns, meeting_date, discussions):
-    """Only add literal, bounded commitments from this meeting, never examples."""
-    for seconds, speaker, words in turns:
-        if len(words) > 500 or re.search(r"聽不清|未確認|不用|不需要|不必|不提供|取消|假設|例如|可能|[？?]", words):
-            continue
-        code = f"{seconds // 60:02}:{seconds % 60:02}"
-        # Split independent outputs, keeping each time and condition attached.
-        clauses = re.split(r"[；;。]|[，,、](?=(?:另|並|再|未|已|烘烤後|請|提供))", words)
-        for clause in clauses:
-            clause = clause.strip()
-            compact = _compact(clause)
-            if not re.search(r"提供|交付|寄出|提交|放量|送驗|安排試驗", clause):
-                continue
-            if re.search(r"已提供|已經|上次|曾經|昨天|如果|假如|是否", words):
-                continue
-            if re.search(r"briefsummary|簡要摘要|書面摘要|簡短摘要", compact):
-                key = r"briefsummary|簡要摘要|書面摘要|簡短摘要"
-            elif re.search(r"未(?:經)?(?:烘烤|熱處理)|未烤", compact) and re.search(r"樣品|放量", clause):
-                key = r"未(?:經)?(?:烘烤|熱處理)|未烤"
-            elif re.search(r"烘烤後|熱處理後|已烘烤", compact) and "樣品" in clause:
-                key = r"烘烤後|熱處理後|已烘烤"
-            else:
-                continue
-            if any(re.search(key, _compact(str(a.get("task") or ""))) for a in actions):
-                continue
-            date_match = _DUE.search(compact)
-            source = date_match[0] if date_match else "未提及"
-            refs = [d["id"] for d in discussions if code in d["evidence_timecodes"]]
-            item = dict(id=f"A{len(actions)+1}", task=clause, owner="未提及",
-                        due_source=source, due=_resolve_spoken_due(source, meeting_date),
-                        source_timecodes=[code], related_discussions=refs, related_decisions=[], priority="中")
-            actions.append(item)
+    join_deliverables(actions, turns, discussions, lambda source: _resolve_spoken_due(source, meeting_date), _DUE)
