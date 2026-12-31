@@ -799,7 +799,16 @@ def clean_hallucinated_loops(text: str) -> str:
 
 @preserve_approved_terms
 def _normalize_domain_terms(text: str) -> str:
-    """Normalize common STT/LLM mistakes for Maxima medical-device meetings."""
+    return _apply_domain_terms(text, new_task=True)
+
+
+@preserve_approved_terms
+def _normalize_existing_terms(text: str) -> str:
+    """Bulk quality maintenance must not apply new generation rules to historical text."""
+    return _apply_domain_terms(text, new_task=False)
+
+
+def _apply_domain_terms(text: str, *, new_task: bool) -> str:
     if ACTIVE_TRAINING.get():
         return text
     if not text:
@@ -809,7 +818,7 @@ def _normalize_domain_terms(text: str) -> str:
     for pattern, target in TERMINOLOGY_REGEX_REPLACEMENTS:
         text = re.sub(pattern, target, text)
     text = _normalize_technical_vibration_homophones(text)
-    text = normalize_parts(text)
+    text = normalize_parts(text, new_task=new_task)
     for source in ("Qisda", "Jasta", "加斯達"):
         text = text.replace(source, "佳世達")
     text = re.sub(r"佳世達\s*[（(]\s*佳世達\s*[）)]", "佳世達", text)
@@ -8040,6 +8049,7 @@ def _build_quality_report(
     segment_report: list[dict[str, Any]],
     full_transcript: str,
     *,
+    new_task: bool = False,
     semantic_review: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     segment_report = [
@@ -8093,7 +8103,7 @@ def _build_quality_report(
         "blocking_segment_indices": blocking_segment_indices,
         "timestamp_count": _timestamp_count(full_transcript),
         "speaker_labels": speakers,
-    }, full_transcript)
+    }, full_transcript, new_task=new_task)
 
 
 def _historical_segment_recovery_notes(segment: dict[str, Any]) -> list[str]:
@@ -8371,8 +8381,8 @@ def _normalize_saved_meeting_content(record: dict[str, Any]) -> tuple[dict[str, 
 
     original_content = str(record.get("full_content") or "")
     original_summary = str(record.get("summary") or "")
-    normalized_content = _normalize_domain_terms(original_content)
-    normalized_summary = _normalize_domain_terms(original_summary)
+    normalized_content = _normalize_existing_terms(original_content)
+    normalized_summary = _normalize_existing_terms(original_summary)
     if normalized_content == original_content and normalized_summary == original_summary:
         return dict(record), False
 
@@ -10694,7 +10704,7 @@ def process_audio_task(
                 audio_warnings.append(client_recording_warning)
             audio_report["warnings"] = audio_warnings
 
-        quality_report = _build_quality_report(audio_report, segment_report, full_transcript)
+        quality_report = _build_quality_report(audio_report, segment_report, full_transcript, new_task=True)
         quality_report["transcript_translation"] = translation_report
         add_speaker_report(quality_report, speech_report())
         quality_report["vocabulary_snapshot"] = ACTIVE_VOCABULARY.get()

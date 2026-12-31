@@ -2,6 +2,7 @@
 from copy import deepcopy
 from datetime import date
 from unittest import TestCase
+from unittest.mock import patch
 
 from backend import tasks
 from backend.minutes_view import build_minutes_view, topic_minutes_markdown
@@ -19,6 +20,20 @@ def ground(transcript, topics=(), decisions=(), actions=()):
 
 
 class ConsistencyTests(TestCase):
+    def test_bulk_recheck_does_not_apply_new_generation_rules(self):
+        transcript = speech(("00:01", "銅環跟銅棒部品測試。"), ("00:15", "同伴同環的料不足。"))
+        record = dict(id=1, output_path=__file__, full_content=transcript, summary="備料含同環、同棒。")
+        with patch.object(tasks, "update_meeting_content_with_revision") as write:
+            self.assertEqual(tasks._normalize_saved_meeting_content(record), (record, False))
+            write.assert_not_called()
+        generated = tasks._normalize_domain_terms(transcript)
+        self.assertIn("同伴銅環", generated)
+        self.assertIn("銅環、銅棒", tasks._normalize_domain_terms(record["summary"]))
+        old = tasks._build_quality_report({}, [], generated)
+        new = tasks._build_quality_report({}, [], generated, new_task=True)
+        self.assertNotIn("名詞或人名", str(old["warnings"]))
+        self.assertIn("名詞或人名", str(new["warnings"]))
+
     def test_protect_facts_and_other_decisions_in_same_topic(self):
         transcript = speech(
             ("01:05", "目前防呆是自動停機。"),

@@ -6,7 +6,7 @@ _HEADER = re.compile(r"^##[^\n]*(?:完整逐字稿|Verbatim Transcript)[^\n]*$",
 _METAL = re.compile(r"熔接|融接|焊接|壓接|鉚接|零件|部品|治具|壓痕|裂痕")
 
 
-def normalize_parts(text):
+def normalize_parts(text, *, new_task=True):
     """Only correct established component homophones in a parts context."""
     if not text or ("同環" not in text and "同棒" not in text):
         return text
@@ -19,10 +19,10 @@ def normalize_parts(text):
         nonlocal anchored
         value = match[0]
         is_turn = _TURN.match(value)
-        if _METAL.search(value) or ("備料" in value and pair.search(value)):
+        if _METAL.search(value) or (new_task and "備料" in value and pair.search(value)):
             value = re.sub(r"(?<!不)同環(?!境|節|保|路|狀)", "銅環", value)
             value = re.sub(r"(?<!不)同棒(?!球|次)", "銅棒", value)
-            if is_turn and pair.search(value):
+            if new_task and is_turn and pair.search(value):
                 anchored = True
         elif anchored and is_turn and re.search(r"料不足|試的|試過|缺料|備料", value):
             value = re.sub(r"(?<=同伴)同環(?=[的，。就是、]|$)", "銅環", value)
@@ -53,14 +53,14 @@ def coverage_warnings(transcript):
     return warnings
 
 
-def guard_report(report, transcript):
+def guard_report(report, transcript, *, new_task=False):
     gaps = coverage_warnings(transcript)
     if gaps:
         report["suspected_gaps"] = gaps
     problems = [g["reason"] for g in gaps]
     for m in _TURN.finditer(transcript):
         words = m[3]
-        if ("同伴銅環" in words
+        if ((new_task and "同伴銅環" in words)
                 or ("考過" in words and re.search("熱處理|烘|溫度|樣品|正負|滅菌|預熱|±", words))
                 or ("江志達" in words and "佳世達" in transcript)):
             problems.append(f"{m[1]}:{m[2]} 名詞或人名疑有同音誤轉，保留原文，請核對原音")
