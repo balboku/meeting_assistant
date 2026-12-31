@@ -67,6 +67,7 @@ from backend.visual_frames import discard_frame_bundle
 from backend.transcript_diagnostics import transcript_turns as _transcript_turns, transcript_speaker_labels
 from backend.recovery_overlap import merge_recovery_windows
 from backend.transcript_integrity import guard_report, mark_transcript, add_speaker_report, normalize_parts
+from backend.minutes_consistency import reconcile_minutes
 from backend.minutes_grounding import guard_action, guard_decision, supplement_deliverables, _resolve_spoken_due
 from backend.transcript_sections import (
     TRANSCRIPT_SECTION_HEADING, TRANSCRIPT_SECTION_PATTERN, NEXT_TOP_LEVEL_SECTION_PATTERN,
@@ -798,7 +799,16 @@ def clean_hallucinated_loops(text: str) -> str:
 
 @preserve_approved_terms
 def _normalize_domain_terms(text: str) -> str:
-    """Normalize common STT/LLM mistakes for Maxima medical-device meetings."""
+    return _apply_domain_terms(text, new_task=True)
+
+
+@preserve_approved_terms
+def _normalize_existing_terms(text: str) -> str:
+    """Bulk quality maintenance must not apply new generation rules to historical text."""
+    return _apply_domain_terms(text, new_task=False)
+
+
+def _apply_domain_terms(text: str, *, new_task: bool) -> str:
     if ACTIVE_TRAINING.get():
         return text
     if not text:
@@ -808,7 +818,7 @@ def _normalize_domain_terms(text: str) -> str:
     for pattern, target in TERMINOLOGY_REGEX_REPLACEMENTS:
         text = re.sub(pattern, target, text)
     text = _normalize_technical_vibration_homophones(text)
-    text = normalize_parts(text)
+    text = normalize_parts(text, new_task=new_task)
     for source in ("Qisda", "Jasta", "加斯達"):
         text = text.replace(source, "佳世達")
     text = re.sub(r"佳世達\s*[（(]\s*佳世達\s*[）)]", "佳世達", text)
@@ -7646,10 +7656,7 @@ def _normalize_summary_payload(
         guard_action(item, turns, meeting_date, transcript)
         actions.append(item)
     supplement_deliverables(actions, turns, meeting_date, discussions)
-    for item in (*discussions, *decisions, *actions):
-        for field in ("topic", "summary", "context", "decision", "basis", "task"):
-            if isinstance(item.get(field), str):
-                item[field] = normalize_parts(item[field])
+    reconcile_minutes(discussions, decisions, actions, turns, _normalize_domain_terms)
 
     normalized = {
         "discussion_summary": discussions,
@@ -7861,6 +7868,9 @@ def _build_summary_prompt(
 若任務過大，請拆成可驗收的文件、測試、追蹤或會議安排項目。
 若逐字稿只提到月/日，保留原文與下班前等限制；年末安排年初的後續待辦須跨年。
 確認目前暫行方案不等於確認未來標準。須經試驗、trial 或驗證才決定時，保留條件並列 pending。
+同一議題的摘要、背景、重點、風險與決議必須一致；現行做法與待驗證提議分開寫。待驗證不得寫成已定案。
+逐一核對相鄰問答和同一議題前後的交付要求，逐項附上所有必要時間碼。希望日期不是承諾期限。
+不同樣品或處理條件不得以相同百分比推定為同批；未能對應時分開列證據並標待確認。不要臆測同音字。
 逐一對照可交付成果，將文件、各種處理條件的樣品、放量、試驗拆列，保留正負號與百分比。
 不得把前次紀錄或範例中的期限、數字或人名當作本次承諾。發言者不明時責任人填未提及。
 若逐字稿使用「下週二」等相對期限，due_source 必須保留逐字稿原句，不要自行換算日期；系統會在本機換算。
@@ -8039,6 +8049,7 @@ def _build_quality_report(
     segment_report: list[dict[str, Any]],
     full_transcript: str,
     *,
+    new_task: bool = False,
     semantic_review: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     segment_report = [
@@ -8092,7 +8103,7 @@ def _build_quality_report(
         "blocking_segment_indices": blocking_segment_indices,
         "timestamp_count": _timestamp_count(full_transcript),
         "speaker_labels": speakers,
-    }, full_transcript)
+    }, full_transcript, new_task=new_task)
 
 
 def _historical_segment_recovery_notes(segment: dict[str, Any]) -> list[str]:
@@ -8370,8 +8381,8 @@ def _normalize_saved_meeting_content(record: dict[str, Any]) -> tuple[dict[str, 
 
     original_content = str(record.get("full_content") or "")
     original_summary = str(record.get("summary") or "")
-    normalized_content = _normalize_domain_terms(original_content)
-    normalized_summary = _normalize_domain_terms(original_summary)
+    normalized_content = _normalize_existing_terms(original_content)
+    normalized_summary = _normalize_existing_terms(original_summary)
     if normalized_content == original_content and normalized_summary == original_summary:
         return dict(record), False
 
@@ -10693,7 +10704,7 @@ def process_audio_task(
                 audio_warnings.append(client_recording_warning)
             audio_report["warnings"] = audio_warnings
 
-        quality_report = _build_quality_report(audio_report, segment_report, full_transcript)
+        quality_report = _build_quality_report(audio_report, segment_report, full_transcript, new_task=True)
         quality_report["transcript_translation"] = translation_report
         add_speaker_report(quality_report, speech_report())
         quality_report["vocabulary_snapshot"] = ACTIVE_VOCABULARY.get()
