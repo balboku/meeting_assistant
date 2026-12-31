@@ -191,6 +191,22 @@ h1 { font-size: 26px; display: flex; align-items: center; gap: 12px; }
 .rec-mode-tabs { margin-bottom: 14px; }
 #record-modal:not(:has(#btn-rec-stop.show)) :is(.rec-visualizer, .rec-timer) { display: none; }
 .rec-status { color: var(--text-mid); font-size: 13px; margin-bottom: 18px; }
+#record-modal [hidden] { display: none !important; }
+#record-modal.file-only :is(.rec-quality-box, .rec-visualizer, .rec-timer) { display: none; }
+#record-modal.file-only .rec-quality-label { display: none; }
+#record-modal.course-file-only :is(#training-recording-context .form-hint, #training-recording-context > a:not(#training-recording-backup),
+  .form-group:has(#rec-title), details.options) { display: none; }
+#record-modal:has(#rec-alternative:not([hidden])) .rec-status {
+  color: var(--text); text-align: left; font-size: 15px; line-height: 1.5; margin-bottom: 8px;
+}
+#rec-alternative { margin-bottom: 18px; }
+#rec-instructions { font-size: 14px; color: var(--text-mid); line-height: 1.65; margin: 0 0 12px; }
+#rec-alternative > div { display: flex; flex-wrap: wrap; gap: 8px; }
+#rec-alternative :is(button, a) {
+  flex: 1 1 132px; padding: 10px 6px; min-height: 44px; font-size: 14px;
+  justify-content: center; text-align: center; text-decoration: none;
+}
+#rec-alternative :is(button, a):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .rec-controls .btn-rec-start { background: #ac2644; border-radius: 10px; }
 .rec-controls .btn-rec-start:hover { background: #c02c4d; transform: none; }
 .recording-recovery-panel:has(.recording-recovery-empty):not(:has(.error)) { display: none; }

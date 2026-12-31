@@ -273,7 +273,9 @@
   async function refresh() {
     ensurePanel();
     try {
-      const sessions = await listSessions();
+      // A live recording in this tab isn't an interruption or a resend candidate.
+      const sessions = (await listSessions()).filter(session =>
+        session.id !== state.activeSessionId || session.status !== 'recording');
       renderSessions(sessions);
       if (state.lastWriteError) {
         setStatus(`最近一次本機保存失敗：${state.lastWriteError}`, true);
@@ -376,11 +378,14 @@
     await refresh();
   }
 
-  function extensionForMimeType(mimeType) {
-    const normalized = String(mimeType || '').toLowerCase();
-    if (normalized.includes('ogg')) return 'ogg';
-    if (normalized.includes('mp4')) return 'mp4';
-    return 'webm';
+  function recoveredMedia(session, chunks) {
+    const first = chunks[0].blob;
+    const type = RecordingCompat.mime(first.type, session.mimeType, session.mode);
+    // A course file selected from Files can have a blank or generic MIME type.
+    const original = first.name?.split('.').pop()?.toLowerCase();
+    const ext = session.trainingCourseId && /^[a-z0-9]{2,5}$/.test(original || '')
+      ? original : RecordingCompat.extension(type) || 'webm';
+    return {blob: new Blob(chunks.map(item => item.blob), {type}), ext};
   }
 
   async function apiErrorMessage(response) {
@@ -405,8 +410,7 @@
     }
     const chunks = await getSessionChunks(sessionId);
     if (!chunks.length) throw new Error('這筆中斷錄製沒有可送出的媒體片段。');
-    const mimeType = session.mimeType || chunks[0].blob.type || 'audio/webm';
-    const blob = new Blob(chunks.map(item => item.blob), { type: mimeType });
+    const {blob, ext} = recoveredMedia(session, chunks);
     if (blob.size > state.maxUploadBytes) {
       throw new Error(`錄製檔 ${formatBytes(blob.size)} 超過上傳上限 ${formatBytes(state.maxUploadBytes)}。`);
     }
@@ -416,7 +420,7 @@
     await refresh();
     setStatus(`正在重新送出「${session.title}」...`);
 
-    const file = new File([blob], `recovered-recording.${extensionForMimeType(mimeType)}`, { type: mimeType });
+    const file = new File([blob], `recovered-recording.${ext}`, { type: blob.type });
     const formData = new FormData();
     formData.append('file', file);
     formData.append('title', session.title || '中斷錄製');
@@ -470,9 +474,9 @@
     const session = await getSession(sessionId);
     const chunks = await getSessionChunks(sessionId);
     if (!session || !chunks.length) throw new Error('這一段沒有可下載的錄製資料。');
-    const blob = new Blob(chunks.map(item=>item.blob), {type:session.mimeType || chunks[0].blob.type});
+    const {blob, ext} = recoveredMedia(session, chunks);
     const url = URL.createObjectURL(blob), link = document.createElement('a');
-    link.href=url;link.download=`course-recording-${sessionId}.${extensionForMimeType(blob.type)}`;
+    link.href=url;link.download=`course-recording-${sessionId}.${ext}`;
     link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
 

@@ -42,7 +42,8 @@ window.TrainingRecording = (() => {
       $('btn-rec-stop').textContent='休息並保存本段';
       $('btn-rec-start').textContent=course.parts.length?'繼續下一段錄製':'開始本段錄製';
       MeetingQuality.setCourseMode(course.processing_mode);
-      $('training-recording-status').textContent='本段保存後可立即續錄，AI 會在背景處理。';
+      $('training-recording-status').textContent=$('record-modal').classList.contains('course-file-only')
+        ? '請在課程頁選擇檔案，按「上傳並加入課程」。' : '本段保存後可立即續錄，AI 會在背景處理。';
     }catch(error){$('training-recording-status').textContent=error.message;}
   }
 
@@ -60,7 +61,7 @@ window.TrainingRecording = (() => {
       let link=$('training-recording-backup');
       if(!link){link=document.createElement('a');link.id='training-recording-backup';banner().append(link);}
       if(link.href.startsWith('blob:'))URL.revokeObjectURL(link.href);
-      link.href=URL.createObjectURL(blob);link.download=`course-${courseId}-${Date.now()}.webm`;link.textContent='下載本段錄製備份';
+      link.href=URL.createObjectURL(blob);link.download=`course-${courseId}-${Date.now()}.${RecordingCompat.extension(blob.type) || 'webm'}`;link.textContent='下載本段錄製備份';
       $('rec-close-btn').disabled=false;
       return true;
     }
