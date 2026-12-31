@@ -10,7 +10,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor, Twips
-from backend.minutes_view import build_minutes_view, topic_minutes_markdown
+from backend.minutes_view import build_minutes_view, topic_minutes_markdown, uses_minutes_guard
 from backend.visual_notes import cited_notes_by_line, strip_frame_markers
 from backend.word_visual_frames import WordVisualFrames
 
@@ -51,6 +51,9 @@ def export_meeting_to_docx(meeting_record: dict, output_filepath: str, *, layout
             return False
 
         table = doc.tables[0]
+        guarded = uses_minutes_guard(meeting_record)
+        if guarded:
+            _fill_meeting_details(doc, table, meeting_record)
 
         # 填寫日期
         if len(table.rows) > 0 and len(table.rows[0].cells) > 1:
@@ -75,6 +78,10 @@ def export_meeting_to_docx(meeting_record: dict, output_filepath: str, *, layout
                 if view["available"]:
                     notes = {}
                     content = topic_minutes_markdown(record, view, visual_notes_at=notes)
+            if guarded and notes is None:
+                label = "會議決議" if meeting_record.get("review_status") in {"reviewed", "approved"} else "待人工審閱"
+                content = re.sub(r"^(\| *R\d+ *\|[^\n]*\| *)confirmed( *\|\s*)$",
+                                 rf"\g<1>{label}\g<2>", content, flags=re.M)
             body_cell = table.cell(5, 0)
             section = doc.sections[0] if doc.sections else None
             page_width = ((section.page_width or Inches(8.5)) - (section.left_margin or 0) - (section.right_margin or 0)
@@ -89,6 +96,26 @@ def export_meeting_to_docx(meeting_record: dict, output_filepath: str, *, layout
     except Exception as e:
         logger.error(f"匯出 Word 失敗：{e}")
         return False
+
+def _fill_meeting_details(doc, table, record):
+    """Only use explicit document metadata, never infer attendance from speech."""
+    for section in doc.sections:
+        for header in section.header.tables:
+            for row in header.rows:
+                for cell in row.cells:
+                    if cell.text.strip() == "MM":
+                        _set_cell_text(cell, str(record.get("mm_number") or "MM（待提供）"))
+    for row, index, caption, field in ((0, 2, "地點", "location"), (1, 0, "出席者", "attendees")):
+        if len(table.rows) <= row:
+            continue
+        cells = table.rows[row].cells
+        if len(cells) <= index+1 or caption not in cells[index].text or cells[index+1].text.strip():
+            continue
+        value = record.get(field)
+        if isinstance(value, list):
+            value = "、".join(str(person) for person in value if person)
+        _set_cell_text(cells[index+1], str(value or "待提供"))
+
 
 def _set_cell_text(cell, text: str):
     """保留原本儲存格的樣式，將文字填入"""

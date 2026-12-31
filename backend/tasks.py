@@ -65,6 +65,9 @@ from backend.transcript_translation import append_chinese_translation
 from backend.visual_evidence import supplement_new_video
 from backend.visual_frames import discard_frame_bundle
 from backend.transcript_diagnostics import transcript_turns as _transcript_turns, transcript_speaker_labels
+from backend.recovery_overlap import merge_recovery_windows
+from backend.transcript_integrity import guard_report, mark_transcript, add_speaker_report, normalize_parts
+from backend.minutes_grounding import guard_action, guard_decision, supplement_deliverables, _resolve_spoken_due
 from backend.transcript_sections import (
     TRANSCRIPT_SECTION_HEADING, TRANSCRIPT_SECTION_PATTERN, NEXT_TOP_LEVEL_SECTION_PATTERN,
     _replace_transcript_section, _canonical_transcript_text,
@@ -805,6 +808,7 @@ def _normalize_domain_terms(text: str) -> str:
     for pattern, target in TERMINOLOGY_REGEX_REPLACEMENTS:
         text = re.sub(pattern, target, text)
     text = _normalize_technical_vibration_homophones(text)
+    text = normalize_parts(text)
     for source in ("Qisda", "Jasta", "加斯達"):
         text = text.replace(source, "佳世達")
     text = re.sub(r"佳世達\s*[（(]\s*佳世達\s*[）)]", "佳世達", text)
@@ -2277,6 +2281,7 @@ def _deduplicate_adjacent_segment_overlap(
     current_transcript: str,
     *,
     boundary_seconds: int,
+    require_matching_speaker: bool = False,
 ) -> tuple[str, Optional[str]]:
     """Remove safe duplicate leading blocks caused by audio-segment overlap.
 
@@ -2321,6 +2326,8 @@ def _deduplicate_adjacent_segment_overlap(
         filler_variant = False
         matched = False
         for previous in previous_tail:
+            if require_matching_speaker and _transcript_turn_speaker_label(previous["body"]) != _transcript_turn_speaker_label(block["body"]):
+                continue
             matched, filler_variant = _is_safe_overlap_duplicate(previous, block)
             if matched:
                 break
@@ -4218,7 +4225,10 @@ def _prefer_existing_segment_transcript_after_rerun(
 
 
 def _safe_segment_cache_name(job_id: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", job_id) or "unknown-job"
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", job_id)
+    if safe != job_id or safe in {"", ".", "..", "shared"}:
+        return "job-" + hashlib.sha256(job_id.encode()).hexdigest()[:32]
+    return safe
 
 
 def _segment_cache_dir(output_dir: Path, job_id: str) -> Path:
@@ -4483,6 +4493,8 @@ def _load_segment_transcript_cache(
         if not isinstance(payload, dict) or not _segment_cache_matches(payload, context, segment_index):
             logger.info("[%s] ♻️  分段 %s 快取與目前音檔/模型不符，略過", job_id, segment_index + 1)
             continue
+        if cache_file != shared_file and payload.get("cache_job_id", job_id) != job_id:
+            continue
 
         transcript = payload.get("transcript")
         if not isinstance(transcript, str):
@@ -4537,19 +4549,20 @@ def _save_segment_transcript_cache(
 
     payload = {
         **context,
+        "cache_job_id": job_id,
         "segment_index": segment_index,
         "transcript": transcript,
         "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
     cache_files = [_segment_cache_file(output_dir, job_id, segment_index)]
     shared_file = _shared_segment_cache_file(output_dir, context, segment_index)
-    if shared_file is not None and shared_file not in cache_files:
+    if shared_cache_allowed() and shared_file is not None and shared_file not in cache_files:
         cache_files.append(shared_file)
 
     serialized = json.dumps(payload, ensure_ascii=False, indent=2)
     for cache_file in cache_files:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
-        temp_file = cache_file.with_suffix(".tmp")
+        temp_file = cache_file.with_suffix(f".{uuid.uuid4().hex}.tmp")
         temp_file.write_text(serialized, encoding="utf-8")
         temp_file.replace(cache_file)
     return cache_files[0]
@@ -6693,19 +6706,17 @@ def _transcribe_segment_with_recovery(
             boundary_seconds = offset_seconds + round(
                 (previous_child_end_seconds + start_seconds) / 2
             )
+            recovered[-1], child_transcript, notes = merge_recovery_windows(
+                recovered[-1], child_transcript, offset_seconds + start_seconds,
+                offset_seconds + previous_child_end_seconds, _timestamped_transcript_blocks_in_order,
+            )
+            if notes and quality_events is not None:
+                quality_events.append({"segment_index": seg_index, "issue": "；".join(notes)})
             output_child_transcript, overlap_note = _deduplicate_adjacent_segment_overlap(
-                recovered[-1],
-                child_transcript,
-                boundary_seconds=boundary_seconds,
+                recovered[-1], child_transcript, boundary_seconds=boundary_seconds, require_matching_speaker=True,
             )
             if overlap_note:
-                logger.info(
-                    "[%s] ♻️  補救第 %s/%s 段%s",
-                    job_id,
-                    seg_index + 1,
-                    total_segs,
-                    overlap_note,
-                )
+                logger.info("[%s] ♻️  補救第 %s/%s 段%s", job_id, seg_index + 1, total_segs, overlap_note)
         recovered.append(output_child_transcript)
 
     recovered_transcript = _sort_transcript_blocks_by_timestamp(
@@ -7035,61 +7046,26 @@ def _transcript_repair_window_text(
     ).strip()
 
 
-def _timestamped_transcript_blocks(transcript: str) -> tuple[list[str], dict[int, str]]:
-    """Split a segment transcript into its untimed prefix and timestamp blocks."""
-    prefix: list[str] = []
-    blocks: dict[int, str] = {}
-    current_lines: list[str] = []
-    current_timestamp: Optional[int] = None
-
-    def flush() -> None:
-        nonlocal current_lines, current_timestamp
-        body = "\n".join(current_lines).strip()
-        if body:
-            if current_timestamp is None:
-                prefix.append(body)
-            else:
-                blocks[current_timestamp] = body
-        current_lines = []
-        current_timestamp = None
-
-    for raw_line in (transcript or "").splitlines():
-        line = raw_line.rstrip()
-        match = TIMESTAMP_PATTERN.match(line.strip())
-        if match:
-            flush()
-            current_timestamp = int(match.group("minutes")) * 60 + int(match.group("seconds"))
-        current_lines.append(line)
-    flush()
-    return prefix, blocks
-
-
 def _merge_transcript_gap_repairs(
     existing_transcript: str,
     repairs: list[dict[str, Any]],
 ) -> str:
-    """Replace timestamp blocks inside repaired gaps while retaining verified text."""
-    prefix, blocks = _timestamped_transcript_blocks(existing_transcript)
-    repair_windows: list[tuple[int, int]] = []
-    replacement_blocks: dict[int, str] = {}
+    """Apply only in-window candidates. A timestamp is not a unique speaker key."""
+    prefix, blocks = _timestamped_transcript_blocks_in_order(existing_transcript)
     for repair in repairs:
         try:
-            start_seconds = int(repair["start_seconds"])
-            end_seconds = int(repair["end_seconds"])
+            start, end = int(repair["start_seconds"]), int(repair["end_seconds"])
         except (KeyError, TypeError, ValueError):
             continue
-        repair_windows.append((start_seconds, end_seconds))
-        _repair_prefix, repair_blocks = _timestamped_transcript_blocks(
-            str(repair.get("transcript") or "")
-        )
-        replacement_blocks.update(repair_blocks)
+        _, candidates = _timestamped_transcript_blocks_in_order(str(repair.get("transcript") or ""))
+        replacements = [b for b in candidates if start <= b["timestamp_seconds"] <= end]
+        if not replacements:
+            continue
+        blocks = [b for b in blocks if not start <= b["timestamp_seconds"] <= end]
+        blocks.extend(replacements)
+    ordered = sorted(blocks, key=lambda b: b["timestamp_seconds"])
+    return "\n\n".join([*prefix, *(b["body"] for b in ordered)]).strip()
 
-    for timestamp in list(blocks):
-        if any(start_seconds <= timestamp <= end_seconds for start_seconds, end_seconds in repair_windows):
-            blocks.pop(timestamp, None)
-    blocks.update(replacement_blocks)
-    body_blocks = [blocks[timestamp] for timestamp in sorted(blocks)]
-    return "\n\n".join([*prefix, *body_blocks]).strip()
 
 @reviewable_repair
 def _repair_existing_segment_timestamp_gaps(
@@ -7442,6 +7418,7 @@ def _build_segment_prompt(
 3. 絕對不可將不同人的對話、或過長的單人發言混在同一大段中。
 4. 每隔 20-45 秒，在段落開頭加上時間戳記（相對於本段開始）；說話持續時不可超過 45 秒未標記時間戳。
 5. 輸出前必須確認已聽至音檔實際結尾；若最後 60 秒仍有發言，必須保留該處的時間戳與內容，不可提早結束。
+6. 零件熔接語境留意銅環、銅棒；人名、公司名及烘烤用語以音訊為準，不確定時標示待核聽，不要猜補。
 
 若整段沒有任何可辨識發言，請只輸出 `[00:00] **[發言者不明]**：[聽不清]`，不可建立任何對話或主題。
 
@@ -7610,101 +7587,6 @@ def _infer_meeting_date(
     return fallback or datetime.now().date()
 
 
-def _nearest_transcript_turn(
-    transcript: str,
-    timecodes: Any,
-    max_distance_seconds: int = 20,
-) -> Optional[tuple[int, str, str]]:
-    validated = _validated_summary_timecodes(timecodes, transcript)
-    if not validated:
-        return None
-    match = re.fullmatch(r"(\d{1,3}):([0-5]\d)", validated[0])
-    turns = _transcript_turns(transcript)
-    if not match or not turns:
-        return None
-    target = int(match.group(1)) * 60 + int(match.group(2))
-    nearest = min(turns, key=lambda turn: abs(turn[0] - target))
-    return nearest if abs(nearest[0] - target) <= max_distance_seconds else None
-
-
-def _explicit_first_person_owner(transcript: str, timecodes: Any) -> Optional[str]:
-    turn = _nearest_transcript_turn(transcript, timecodes)
-    if not turn:
-        return None
-    _, speaker, spoken_text = turn
-    first_person_commitment = re.search(
-        r"(?:我們這邊|我這邊|我)"
-        r"(?:後續)?(?:會|要|再|來|先|負責|預計|打算|需要)",
-        spoken_text,
-    )
-    if not first_person_commitment:
-        return None
-    return speaker
-
-
-_SPOKEN_DUE_PATTERN = re.compile(
-    r"(20\d{2}\s*[年/-]\s*\d{1,2}\s*[月/-]\s*\d{1,2}\s*日?"
-    r"|\d{1,2}\s*月\s*\d{1,2}\s*[日號]?"
-    r"|(?:下週|下禮拜|下個禮拜)\s*[一二三四五六日天]"
-    r"|(?:今天|今日|明天|月底|下週|下禮拜|下個禮拜))"
-)
-_WEEKDAY_INDEX = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
-
-
-def _spoken_due_from_transcript(
-    transcript: str,
-    timecodes: Any,
-    preferred_source: str = "",
-) -> str:
-    turn = _nearest_transcript_turn(transcript, timecodes)
-    if not turn:
-        return ""
-    spoken_text = re.sub(r"\s+", "", turn[2])
-    preferred = re.sub(r"\s+", "", preferred_source or "").strip()
-    if preferred and preferred != "未提及" and preferred in spoken_text:
-        return preferred
-    matches = list(_SPOKEN_DUE_PATTERN.finditer(turn[2]))
-    return re.sub(r"\s+", "", matches[-1].group(1)) if matches else ""
-
-
-def _resolve_spoken_due(source_text: str, meeting_date: Optional[date]) -> str:
-    source = re.sub(r"\s+", "", source_text or "").strip()
-    if not source or not meeting_date:
-        return source
-
-    if source in {"今天", "今日"}:
-        return f"{meeting_date:%Y/%m/%d}（原文：{source}）"
-    if source == "明天":
-        resolved = meeting_date + timedelta(days=1)
-        return f"{resolved:%Y/%m/%d}（原文：{source}）"
-
-    weekday_match = re.fullmatch(r"(?:下週|下禮拜|下個禮拜)([一二三四五六日天])", source)
-    if weekday_match:
-        start_of_next_week = meeting_date + timedelta(days=7 - meeting_date.weekday())
-        resolved = start_of_next_week + timedelta(days=_WEEKDAY_INDEX[weekday_match.group(1)])
-        return f"{resolved:%Y/%m/%d}（原文：{source}）"
-
-    full_date_match = re.fullmatch(
-        r"(20\d{2})[年/-](\d{1,2})[月/-](\d{1,2})日?",
-        source,
-    )
-    if full_date_match:
-        try:
-            resolved = date(*(int(value) for value in full_date_match.groups()))
-            return f"{resolved:%Y/%m/%d}"
-        except ValueError:
-            return source
-
-    month_day_match = re.fullmatch(r"(\d{1,2})月(\d{1,2})[日號]?", source)
-    if month_day_match:
-        try:
-            resolved = date(meeting_date.year, int(month_day_match.group(1)), int(month_day_match.group(2)))
-            return f"{resolved:%Y/%m/%d}"
-        except ValueError:
-            return source
-    return source
-
-
 def _normalize_decision_status(item: dict[str, Any]) -> str:
     status = str(item.get("status") or "pending").strip().lower()
     if status not in {"confirmed", "pending"}:
@@ -7726,6 +7608,7 @@ def _normalize_summary_payload(
     previous_minutes_context: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Repair identifiers and evidence references locally without another model call."""
+    turns = _transcript_turns(transcript)
     discussions: list[Any] = []
     for index, raw in enumerate(_coerce_summary_items(payload.get("discussion_summary")), start=1):
         item = minutes_item(raw, "summary")
@@ -7744,6 +7627,7 @@ def _normalize_summary_payload(
         timecodes = item.get("evidence_timecodes") or item.get("timecodes") or item.get("source_timecodes")
         item["evidence_timecodes"] = _validated_summary_timecodes(timecodes, transcript)
         item["status"] = _normalize_decision_status(item)
+        guard_decision(item, turns)
         decisions.append(item)
     decision_ids = {item["id"] for item in decisions}
 
@@ -7759,20 +7643,13 @@ def _normalize_summary_payload(
         item["source_timecodes"] = _validated_summary_timecodes(source_timecodes, transcript)
         priority = str(item.get("priority") or "中").strip()
         item["priority"] = priority if priority in {"高", "中", "低"} else "中"
-        explicit_owner = _explicit_first_person_owner(transcript, item["source_timecodes"])
-        if explicit_owner:
-            item["owner"] = explicit_owner
-        model_due_source = str(item.get("due_source") or "").strip()
-        spoken_due = _spoken_due_from_transcript(
-            transcript,
-            item["source_timecodes"],
-            model_due_source,
-        )
-        due_source = spoken_due or model_due_source
-        if due_source:
-            item["due_source"] = due_source
-            item["due"] = _resolve_spoken_due(due_source, meeting_date)
+        guard_action(item, turns, meeting_date, transcript)
         actions.append(item)
+    supplement_deliverables(actions, turns, meeting_date, discussions)
+    for item in (*discussions, *decisions, *actions):
+        for field in ("topic", "summary", "context", "decision", "basis", "task"):
+            if isinstance(item.get(field), str):
+                item[field] = normalize_parts(item[field])
 
     normalized = {
         "discussion_summary": discussions,
@@ -7982,7 +7859,10 @@ def _build_summary_prompt(
 
 若負責人只能從逐字稿辨識為匿名發言者，請保留「發言者 A/B/C」標籤，不要自行推測姓名。
 若任務過大，請拆成可驗收的文件、測試、追蹤或會議安排項目。
-若逐字稿只提到月/日，年份以實際會議日期為準。
+若逐字稿只提到月/日，保留原文與下班前等限制；年末安排年初的後續待辦須跨年。
+確認目前暫行方案不等於確認未來標準。須經試驗、trial 或驗證才決定時，保留條件並列 pending。
+逐一對照可交付成果，將文件、各種處理條件的樣品、放量、試驗拆列，保留正負號與百分比。
+不得把前次紀錄或範例中的期限、數字或人名當作本次承諾。發言者不明時責任人填未提及。
 若逐字稿使用「下週二」等相對期限，due_source 必須保留逐字稿原句，不要自行換算日期；系統會在本機換算。
 
 > ⚠️ 重要：輸出完三個區塊後立即停止，不要輸出逐字稿，也不要附加任何秘書備註或後記。
@@ -8042,7 +7922,7 @@ Rules:
 - Every action item must include source_timecodes and due_source. due_source must copy the spoken date phrase exactly.
 - A person or department being asked, consulted, notified, or followed up with is not automatically the owner. For example, "我會問品保" means the current speaker owns the follow-up, not 品保.
 - If owner, due date, or decision is not explicit, write 未提及 or pending instead of guessing.
-- If only month/day is spoken, use the actual meeting year above. Preserve relative wording in due_source; do not calculate it yourself.
+- Preserve spoken month/day and time qualifiers in due_source. Do not infer a year yourself.
 - `[聽不清]` and `[台語音訊不清晰]` mark source words that were not verified. Never infer, expand, or turn those words into a decision, owner, due date, number, or action item. When an important topic relies on one of these markers, keep it pending and identify it as requiring original-media review.
 - Do not use **bold** markers in JSON values.
 """.strip()
@@ -8202,7 +8082,7 @@ def _build_quality_report(
         else "良好"
     )
     speakers = transcript_speaker_labels(full_transcript)
-    return {
+    return guard_report({
         "score": score,
         "label": label,
         "warnings": list(dict.fromkeys(warnings)),
@@ -8212,7 +8092,7 @@ def _build_quality_report(
         "blocking_segment_indices": blocking_segment_indices,
         "timestamp_count": _timestamp_count(full_transcript),
         "speaker_labels": speakers,
-    }
+    }, full_transcript)
 
 
 def _historical_segment_recovery_notes(segment: dict[str, Any]) -> list[str]:
@@ -10815,10 +10695,10 @@ def process_audio_task(
 
         quality_report = _build_quality_report(audio_report, segment_report, full_transcript)
         quality_report["transcript_translation"] = translation_report
-        quality_report["diarization"] = speech_report()
-        if speech_report().get("message"): quality_report["warnings"].append(speech_report()["message"])
+        add_speaker_report(quality_report, speech_report())
         quality_report["vocabulary_snapshot"] = ACTIVE_VOCABULARY.get()
         quality_report["processing_policy"] = {"mode": "cloud"}
+        quality_report["minutes_guard_version"] = 1
         _refresh_quality_report_summary_warnings(quality_report, meeting_content)
         if (job_record.get("payload") or {}).get("capture_visual_evidence") is True:
             meeting_content, visual_report = supplement_new_video(client, audio_path, meeting_content,
@@ -10871,7 +10751,7 @@ quality_label: {quality_report['label']}
 ---
 
 """
-        full_content = frontmatter + attach_unconfirmed_appendix(meeting_content)
+        full_content = frontmatter + mark_transcript(attach_unconfirmed_appendix(meeting_content), quality_report)
         full_content = content_with_quality_review_note({
             "title": title,
             "date": meeting_date_str,

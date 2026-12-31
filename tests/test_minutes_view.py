@@ -25,6 +25,19 @@ def record():
 
 
 class MinutesViewTests(unittest.TestCase):
+    def test_only_new_minutes_get_guarded_labels(self):
+        r = record()
+        r["structured_items"] = []
+        r["structured_summary"]["final_decisions"][0]["status"] = "confirmed"
+        legacy = topic_minutes_markdown(r)
+        self.assertIn("R1 · 原稿已確認", legacy)
+        self.assertIn("原稿已確認」不等於文件核准", legacy)
+        r["quality_report"]["minutes_guard_version"] = 1
+        self.assertIn("R1 · 待人工審閱", topic_minutes_markdown(r))
+        self.assertNotIn("原稿已確認", topic_minutes_markdown(r))
+        r["structured_items"] = [{"item_key": "R1", "review_status": "reviewed"}]
+        self.assertIn("R1 · 會議決議", topic_minutes_markdown(r))
+
     def test_read_model_does_not_mutate_source(self):
         r = record(); before = deepcopy(r)
         view = build_minutes_view(r)

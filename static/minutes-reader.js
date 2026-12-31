@@ -29,7 +29,8 @@
   function status(item) {
     const labels = [];
     if (item.id.startsWith('R')) {
-      const state = item.status === 'confirmed' ? '原稿已確認' : item.status === 'pending' ? '尚未定案' : text(item.status);
+      const state = item.decision_status_label || (item.status === 'confirmed' ? '原稿已確認'
+        : item.status === 'pending' ? '尚未定案' : text(item.status));
       labels.push('決議：' + state);
     }
     if (reviewLabels[item.review_status]) labels.push('人工審查：' + reviewLabels[item.review_status]);
@@ -50,7 +51,12 @@
       ? `/meetings/${meeting.id}/visual-frames/${digest}` : '';
   }
   function originalMarkdown(meeting) {
-    return String(meeting.full_content || '').replace(
+    let content = String(meeting.full_content || '');
+    if (meeting.quality_report?.minutes_guard_version === 1) {
+      const label = reviewLabels[meeting.review_status] ? '會議決議' : '待人工審閱';
+      content = content.replace(/^(\| *R\d+ *\|[^\n]*\| *)confirmed( *\|[ \t]*\r?)$/gm, '$1' + label + '$2');
+    }
+    return content.replace(
       /^(- 畫面補充[^\r\n]+) <!-- visual-frame:([0-9a-f]{64}) -->\r?$/gm,
       (_, line, digest) => {
         const url = frameUrl(meeting, digest);
