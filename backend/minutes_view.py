@@ -20,6 +20,12 @@ REVIEW_LABELS = {"generated": "AI 產出", "needs_review": "此版本尚未複�
                  "reviewed": "已人工複核", "approved": "已核准"}
 
 
+def uses_minutes_guard(record: dict) -> bool:
+    """Opt in at generation time, never by viewing or exporting an older record."""
+    report = record.get("quality_report")
+    return isinstance(report, dict) and report.get("minutes_guard_version") == 1
+
+
 def _parts(content: str) -> tuple[str, str] | None:
     headings = list(re.finditer(r"^##\s+([^\n]+)", content, re.M))
     terms = ("Discussion Summary|討論摘要", "Final Decisions|最終決議",
@@ -124,6 +130,12 @@ def build_minutes_view(record: dict) -> dict:
                          "evidence_timecodes", "source_timecodes"):
                 item[name] = _strings(item.get(name))
             item["review_status"] = reviews.get(key, "generated")
+            if prefix == "R" and uses_minutes_guard(record):
+                reviewed = item["review_status"] in ("reviewed", "approved")
+                if item.get("status") == "confirmed":
+                    item["decision_status_label"] = "會議決議" if reviewed else "待人工審閱"
+                elif item.get("status") == "pending" and item.get("verification_required"):
+                    item["decision_status_label"] = "尚未定案（待驗證）"
             codes = item["source_timecodes"] if prefix == "A" else item["evidence_timecodes"]
             item["review_ranges"] = [r for r in ranges if any(
                 (seconds := _seconds(code)) is not None and r["start_seconds"] <= seconds <= r["end_seconds"]
@@ -187,7 +199,8 @@ def _decision_lines(items: list[dict]) -> list[str]:
         return ["原稿未列明此議題的決議。", ""]
     lines = []
     for item in items:
-        status = {"confirmed": "原稿已確認", "pending": "尚未定案"}.get(item.get("status"), _text(item.get("status")))
+        status = item.get("decision_status_label") or {"confirmed": "原稿已確認", "pending": "尚未定案"}.get(
+            item.get("status"), _text(item.get("status")))
         lines += [f"**{item['id']} · {status}**", _text(item.get("decision")),
                   "- 依據／條件：" + _text(item.get("basis")),
                   "- 佐證：" + _text(item["evidence_timecodes"])]
@@ -205,7 +218,11 @@ def topic_minutes_markdown(record: dict, view: dict | None = None, *,
         return str(record.get("full_content") or "")
     ds, rs, aa = (view[k] for k in ("discussions", "decisions", "actions"))
     status = REVIEW_LABELS.get(view["review_status"], "未標示")
-    lines = [view["prefix_markdown"].rstrip(), "", f"> 文件審查狀態：{status}。決議的「原稿已確認」不等於文件核准。",
+    if not uses_minutes_guard(record):
+        status += "。決議的「原稿已確認」不等於文件核准"
+    elif view["review_status"] == "generated":
+        status += "，待人工審閱"
+    lines = [view["prefix_markdown"].rstrip(), "", f"> 文件審查狀態：{status}。",
              "", "## 議題總覽", "", "關聯僅表示議題歸屬，不代表因果或執行順序。", "",
              "| 議題 | 決議 | 待辦 |", "|---|---|---|"]
     for d in ds:

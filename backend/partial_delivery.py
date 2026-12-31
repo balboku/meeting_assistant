@@ -238,6 +238,9 @@ def enrich_review_report(function):
         acoustic = ACTIVE_ACOUSTIC_BUDGET.get()
         if acoustic is not None and acoustic.exhausted:
             report["warnings"] = [*report.get("warnings", []), "本輪本機聲學輔助檢查已達 180 秒上限；未完成部分沿用原檢核並保留品質警示，不宣稱已通過聲學核對。"]
+            report["score"] = min(95, report["score"])
+            if report["label"] == "良好":
+                report["label"] = "可用，建議抽查"
         state = ACTIVE_DELIVERY.get()
         if not state or not state.failures:
             return report
