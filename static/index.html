@@ -12,6 +12,7 @@
   <script src="/static/vendor/purify.min.js"></script>
   <script defer src="/static/recording-quality.js"></script>
   <script defer src="/static/training-recording.js"></script>
+  <script src="/static/recording-compat.js"></script>
   <script src="/static/recording-recovery.js"></script>
   <style>
     /* ── Reset & Base ── */
@@ -2030,6 +2031,15 @@
       <!-- 計時器 -->
       <div class="rec-timer" id="rec-timer">00:00</div>
       <div class="rec-status" id="rec-status" role="status" aria-live="polite">準備就緒，按下開始錄製</div>
+      <section id="rec-alternative" aria-label="其他錄製方式" hidden>
+        <p id="rec-instructions"></p>
+        <input type="file" id="rec-native-file" hidden onchange="if (this.files.length) useRecordingFile(this.files[0])" />
+        <div>
+          <button type="button" class="btn-primary" id="rec-native" onclick="RecordingCompat.capture(recMode)"></button>
+          <button type="button" class="btn-secondary" id="rec-upload" onclick="useRecordingFile()">改用上傳影音</button>
+          <a class="btn-secondary" id="rec-course-upload" hidden>返回課程上傳影音</a>
+        </div>
+      </section>
 
       <!-- 標題 -->
       <div class="form-group" style="margin-bottom: 16px;">
@@ -2037,7 +2047,7 @@
         <input type="text" id="rec-title" class="form-input" placeholder="例如：週例會" />
       </div>
       <details class="options">
-        <summary>錄製品質、專有詞彙<span class="option-state"></span></summary>
+        <summary><span class="rec-quality-label">錄製品質、</span>專有詞彙<span class="option-state"></span></summary>
       <div class="rec-quality-box">
         <label class="form-label" for="rec-quality-profile">錄製品質</label>
         <select id="rec-quality-profile" class="form-input" onchange="handleRecordingProfileChange()">
@@ -2884,6 +2894,7 @@ function updateUploadAcceptList() {
   if (!input) return;
   const extensions = supportedUploadExtensions();
   input.accept = extensions.length ? extensions.join(',') : FALLBACK_UPLOAD_ACCEPT;
+  if (RecordingCompat.mobile) input.accept += ',audio/*,video/*';
 }
 
 function uploadFileExtension(file) {
@@ -6429,14 +6440,12 @@ function handleFileSelect(file) {
   const sizeText = formatBytes(file.size);
   if (!isSupportedUploadFile(file)) {
     uploadSelectionError = uploadUnsupportedMessage(file);
-    fileNameDisplay.textContent = uploadSelectionError;
-    fileNameDisplay.style.color = 'var(--red)';
-    fileInput.value = '';
-    updateUploadActionState();
-    return;
-  }
-  if (file.size > runtimeConfig.max_upload_bytes) {
+  } else if (!file.size) {
+    uploadSelectionError = '檔案是空的，請確認錄製已儲存完成，再重新選取。';
+  } else if (file.size > runtimeConfig.max_upload_bytes) {
     uploadSelectionError = `檔案過大：${file.name}（${sizeText}），上限 ${formatBytes(runtimeConfig.max_upload_bytes)}`;
+  }
+  if (uploadSelectionError) {
     fileNameDisplay.textContent = uploadSelectionError;
     fileNameDisplay.style.color = 'var(--red)';
     fileInput.value = '';
@@ -6637,10 +6646,22 @@ function openRecordModal() {
   resetRecorder(); RecordingRecovery.refresh();
   OperatorUI.resetOptions(recModal);
   window.TrainingRecording?.opened();
-  openAccessibleModal(recModal, document.getElementById('rec-title'));
+  if (RecordingCompat.mobile || btnRecStart.hidden) openAccessibleModal(recModal, document.getElementById('tab-' + recMode));
+  else openAccessibleModal(recModal, document.getElementById('rec-title'));
+}
+
+function useRecordingFile(file) {
+  if (!recModal.classList.contains('show') || activeRecordingMode || uploadBusy || RecordingCompat.courseId) return;
+  closeRecordModal();
+  openUploadModal();
+  RecordingCompat.copyUploadOptions();
+  if (file) handleFileSelect(file);
+  updateUploadActionState();
 }
 
 function closeRecordModal() {
+  if (document.getElementById('rec-close-btn').disabled) return;
+  recordingAttempt++;
   if (activeRecordingJobId) {
     cancelActiveRecording();
     return;
@@ -6695,6 +6716,8 @@ async function cancelActiveRecording() {
 }
 
 function resetRecorder() {
+  releasePartial?.();
+  releasePartial = null;
   clearActiveRecordingPoll();
   clearRecordingPreviewQualityMonitor();
   activeRecordingJobId = null;
@@ -6738,6 +6761,7 @@ function updateRecordingModeOptions() {
     recStatusEl.textContent = !window.MeetingQuality?.mode(true)
       ? '暫時無法錄製，請先確認下方的資料處理方式。'
       : recMode === 'screen' ? '下一步：按下開始錄製，選擇會議分頁或螢幕並勾選「分享音訊」' : '準備就緒，按下開始錄製';
+    RecordingCompat.show(recMode);
   }
 }
 
@@ -6754,7 +6778,7 @@ function syncRecordingModeTabs() {
 }
 
 function handleRecordingModeKeydown(event) {
-  const modes = ['audio', 'video', 'screen'];
+  const modes = ['audio', 'video', 'screen'].filter(mode => !document.getElementById('tab-' + mode).hidden);
   const currentIndex = modes.indexOf(recMode);
   let nextIndex = currentIndex;
   if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
@@ -6794,6 +6818,7 @@ function setRecordingProgressBusy(busy) {
 }
 
 function switchRecMode(mode) {
+  if (document.getElementById('tab-' + mode)?.hidden) return;
   if (document.getElementById('rec-quality-profile').disabled) return;
   recMode = mode;
   updateRecordingModeOptions();
@@ -6919,7 +6944,7 @@ function releaseRecordingStreams() {
   recMicMuted = false;
 }
 
-function restoreRecorderIdleState(statusText = '錄製未開始，請重新確認權限後再試') {
+function restoreRecorderIdleState(statusText = '錄製未開始，請重試或改用檔案。') {
   clearRecordingPreviewQualityMonitor();
   mediaRecorder = null;
   recordedChunks = [];
@@ -7021,16 +7046,6 @@ function recordingModeLabel(mode = recMode) {
   return '錄音';
 }
 
-function recordingPermissionHint(mode = recMode) {
-  if (mode === 'screen') {
-    return '請重新按「開始錄製」，選擇實際播放會議聲音的分頁或螢幕，並勾選「分享分頁音訊／系統音訊」。';
-  }
-  if (mode === 'video') {
-    return '請確認瀏覽器已授予攝影機與麥克風權限。';
-  }
-  return '請確認瀏覽器已授予麥克風權限。';
-}
-
 function setRecordingResult(message = '', level = 'success') {
   recResult.textContent = message;
   recResult.classList.toggle('error', level === 'error' && Boolean(message));
@@ -7102,7 +7117,7 @@ function startAudioVisualizer(stream) {
   drawVisualizer();
 }
 
-async function createRecordingStream() {
+async function createRecordingStream(isCurrent = () => true) {
   const profile = getRecordingProfile();
   const microphoneConstraints = {
     channelCount: profile.audio_channels,
@@ -7123,6 +7138,7 @@ async function createRecordingStream() {
       video: { frameRate: { ideal: profile.video_fps || 15, max: 30 } }, audio: true,
       systemAudio: 'include', windowAudio: 'system', audioSelection: 'preferred',
     });
+    if (!isCurrent()) return displayStream;
     recSourceStreams.push(displayStream);
 
     try {
@@ -7130,12 +7146,14 @@ async function createRecordingStream() {
       recScreenAudioCaptured = displayAudioTracks.length > 0;
       if (!recScreenAudioCaptured) throw new Error('未取得分頁／系統音訊，錄製尚未開始。');
       await MeetingQuality.monitor(displayStream);
+      if (!isCurrent()) return displayStream;
       const includeMic = Boolean(recIncludeMic?.checked);
       let micAudioTracks = [];
 
       if (includeMic) {
         try {
           const micStream = await navigator.mediaDevices.getUserMedia({ audio: microphoneConstraints });
+          if (!isCurrent()) return micStream;
           recSourceStreams.push(micStream);
           micAudioTracks = micStream.getAudioTracks();
           recMicAudioTracks = micAudioTracks;
@@ -7147,6 +7165,7 @@ async function createRecordingStream() {
         }
       }
 
+      if (!isCurrent()) return displayStream;
       const rawAudioTracks = [
         ...displayAudioTracks,
         ...micAudioTracks,
@@ -7178,19 +7197,36 @@ async function createRecordingStream() {
         },
       }
     : { audio: microphoneConstraints };
-  return navigator.mediaDevices.getUserMedia(constraints);
+  try {
+    return await navigator.mediaDevices.getUserMedia(constraints);
+  } catch (error) {
+    if (!isCurrent() || !['OverconstrainedError', 'ConstraintNotSatisfiedError'].includes(error.name)) throw error;
+    return navigator.mediaDevices.getUserMedia({audio: true, video: recMode === 'video'});
+  }
 }
 
+let recordingAttempt = 0;
+let userStoppedRecorder = null;
+let releasePartial = null;
 async function startRecording() {
+  if (RecordingCompat.problem(recMode)) return RecordingCompat.show(recMode);
   if (btnRecStart.disabled || !window.MeetingQuality?.mode(true)) return;
+  const attempt = ++recordingAttempt;
+  RecordingCompat.show(recMode);
+  recStatusEl.textContent = '正在等候瀏覽器開啟錄製裝置…';
   try {
-    await window.TrainingRecording?.prepare();
+    window.TrainingRecording?.prepare();
     recordedChunks = [];
     clearRecordingAudioQualityState();
+    userStoppedRecorder = null;
+    setRecordingResult();
+    recProg.classList.remove('show');
     activeRecordingMode = recMode;
     activeRecordingProfileId = getRecordingProfileId();
     setRecordingConfigurationLocked(true);
-    recStream = await createRecordingStream();
+    const stream = await createRecordingStream(() => attempt === recordingAttempt);
+    if (attempt !== recordingAttempt) return stopStreamTracks(stream);
+    recStream = stream;
 
     // 錄影預覽
     if (recMode === 'video' || recMode === 'screen') {
@@ -7199,32 +7235,22 @@ async function startRecording() {
     }
 
     // 聲波視覺化
-    startAudioVisualizer(recStream);
-
-    // 選擇容器格式
-    const mimeTypes = (recMode === 'video' || recMode === 'screen')
-      ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
-      : ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-    const mimeType = mimeTypes.find(t => MediaRecorder.isTypeSupported(t)) || '';
+    try { startAudioVisualizer(recStream); }
+    catch { recVis.getContext('2d')?.clearRect(0, 0, recVis.width, recVis.height); }
 
     const profile = getRecordingProfile();
-    const recorderOptions = {
-      ...(mimeType ? { mimeType } : {}),
+    RecordingRecovery.detachActive();
+    mediaRecorder = RecordingCompat.recorder(recStream, isVideoRecordingMode(), {
       audioBitsPerSecond: Number(profile.audio_bps || 48000),
-    };
-    if (isVideoRecordingMode()) {
-      recorderOptions.videoBitsPerSecond = Number(profile.video_bps || 1000000);
-    }
-    try {
-      mediaRecorder = new MediaRecorder(recStream, recorderOptions);
-    } catch (err) {
-      console.warn('瀏覽器不接受指定錄製位元率，改用瀏覽器預設值。', err);
-      mediaRecorder = new MediaRecorder(recStream, mimeType ? { mimeType } : {});
-    }
+      ...(isVideoRecordingMode() ? {videoBitsPerSecond: Number(profile.video_bps || 1000000)} : {})
+    });
+    document.getElementById('rec-close-btn').disabled = true;
     await RecordingRecovery.begin({ title: document.getElementById('rec-title').value, customVocabulary: document.getElementById('rec-vocabulary').value, processingMode: MeetingQuality.mode(true), mode: activeRecordingMode, profileId: activeRecordingProfileId, mimeType: mediaRecorder.mimeType, ...window.TrainingRecording?.metadata() }).catch(err => console.warn('Recording interruption protection is unavailable.', err));
     mediaRecorder.ondataavailable = e => { if (e.data.size > 0) { recordedChunks.push(e.data); RecordingRecovery.captureChunk(e.data, recSeconds); } };
+    mediaRecorder.onerror = () => { userStoppedRecorder = null; };
     mediaRecorder.onstop = onRecordingStopped;
     mediaRecorder.start(1000);  // 每秒收一次 chunk
+    document.getElementById('rec-close-btn').disabled = false;
     startRecordingPreviewQualityMonitor();
 
     // 計時器
@@ -7245,13 +7271,17 @@ async function startRecording() {
     recTimerEl.style.color = 'var(--red)';
 
   } catch (err) {
-    releaseRecordingStreams(); RecordingRecovery.discardActive().catch(discardErr => console.warn('Unable to clear recording recovery data.', discardErr));
+    if (attempt !== recordingAttempt) return;
+    document.getElementById('rec-close-btn').disabled = false;
+    releaseRecordingStreams();
+    if (mediaRecorder) RecordingRecovery.discardActive().catch(discardErr => console.warn('Unable to clear recording recovery data.', discardErr));
     restoreRecorderIdleState();
     activeRecordingMode = null;
     activeRecordingProfileId = null;
     setRecordingConfigurationLocked(false);
     setRecordingSubmissionLocked(false);
-    alert(`無法開始錄製：${err.message}\n\n${recordingPermissionHint()}`);
+    RecordingCompat.show(recMode, RecordingCompat.errorText(recMode, err));
+    recModal.querySelector('.modal-body').scrollTop = 0;
   }
 }
 
@@ -7262,6 +7292,8 @@ function stopRecording() {
     } catch (err) {
       console.warn('Unable to flush recorder data before stop.', err);
     }
+    document.getElementById('rec-close-btn').disabled = true;
+    userStoppedRecorder = mediaRecorder;
     mediaRecorder.stop();
   }
   releaseRecordingStreams();
@@ -7274,23 +7306,35 @@ function stopRecording() {
 }
 
 async function onRecordingStopped() {
+  const interrupted = userStoppedRecorder !== mediaRecorder;
+  document.getElementById('rec-close-btn').disabled = true;
+  if (interrupted) releaseRecordingStreams();
   const completedMode = activeRecordingMode || recMode;
   const completedProfileId = activeRecordingProfileId || getRecordingProfileId();
   const completedModeLabel = recordingModeLabel(completedMode);
   const recordingWarning = [recordingQualityWarningText(completedMode), MeetingQuality.warning()].filter(Boolean).join('；');
   // 決定副檔名
-  const ext = (completedMode === 'video' || completedMode === 'screen') ? 'webm' : 'webm';
+  const type = RecordingCompat.mime(recordedChunks[0]?.type, mediaRecorder.mimeType, completedMode);
+  const ext = RecordingCompat.extension(type) || 'webm';
   const title = document.getElementById('rec-title').value.trim()
     || `現場錄製_${new Date().toLocaleString('zh-TW').replace(/[/:]/g, '-')}`;
   const customVocabulary = document.getElementById('rec-vocabulary').value.trim();
   const savedRecording = await RecordingRecovery.finish({ title, customVocabulary, seconds: recSeconds, warning: recordingWarning }).catch(err => console.warn('Unable to finalize recording recovery data.', err));
 
-  const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+  const blob = new Blob(recordedChunks, { type });
   const file = new File([blob], `recording.${ext}`, { type: blob.type });
-  if (!recordedChunks.length || file.size <= 0) {
-    setRecordingResult(`❌ ${completedModeLabel}失敗`, 'error');
-    recProg.classList.add('show');
-    recProgMsg.textContent = `❌ ${completedModeLabel}失敗：沒有取得任何錄製資料，請重新錄製並確認瀏覽器權限。`;
+  if (interrupted || !recordedChunks.length || file.size <= 0) {
+    if (file.size) RecordingRecovery.detachActive();
+    else await RecordingRecovery.discardActive().catch(() => {});
+    restoreRecorderIdleState();
+    RecordingCompat.show(completedMode, !file.size
+      ? `${completedModeLabel}失敗：沒有取得任何錄製資料，未送出。請保持網頁在前景重試。`
+      : '錄製意外中斷，未送出。請先下載已取得的片段，確認是否完整。');
+    if (file.size) {
+      releasePartial?.();
+      releasePartial = RecordingCompat.offerPartial(file);
+    }
+    recModal.querySelector('.modal-body').scrollTop = 0;
     document.getElementById('rec-close-btn').disabled = false;
     activeRecordingMode = null;
     activeRecordingProfileId = null;
